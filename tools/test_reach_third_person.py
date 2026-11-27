@@ -64,7 +64,7 @@ class ThirdPersonTests(unittest.TestCase):
         for target, prologue in (("HR_CAM_FOLLOW_UPDATE", "HR_CAM_FOLLOW_PROLOGUE"), ("HR_CAM_SET", "HR_CAM_SET_PROLOGUE"),
                                  ("HR_CAM_FIRST_UPDATE", "HR_CAM_FIRST_PROLOGUE")):
             check = hook.index(f"memcmp(mod + {target}, {prologue}")
-            make = hook.index(f"MH_CreateHook(mod + {target},")
+            make = hook.index(f"hr_mh_create(mod + {target},")    # (Nov 27: MinHook's create, a reload's stale entry out)
             self.assertLess(check, make, target)
         self.assertLess(hook.index("MH_EnableHook(mod + HR_CAM_SET)"), hook.index("gr_tp_ok = true;"))
         # the functions it calls without a hook: first bytes checked too
@@ -74,7 +74,21 @@ class ThirdPersonTests(unittest.TestCase):
         self.assertIn("hr_tp_unhook();", watch)
         self.assertIn("hr_chk_hook(h3);", watch)                          # (ours kept)
         self.assertIn("if (g_hr) MH_RemoveHook(g_hr + HR_PLAYERS_UPDATE);", watch)
-        self.assertEqual(len(re.findall(r"MH_CreateHook\(", watch)), 1)    # the players update only, as before
+        self.assertEqual(len(re.findall(r"hr_mh_create\(", watch)), 1)     # the players update only, as before
+        self.assertNotIn("MH_CreateHook(", watch)
+
+    def test_a_hook_left_by_an_earlier_load_is_made_again(self):
+        # (Nov 27, botcore_pg64.log) haloreach.dll back at an address it had before: MinHook still held the hooks it
+        # could not remove while that memory was gone, and refused them as already made (the member guard stayed off)
+        reach = src("reach.cpp")
+        make = body(reach, "static MH_STATUS hr_mh_create(uint8_t* at, void* detour, void** orig)")
+        self.assertIn("if (s != MH_ERROR_ALREADY_CREATED) return s;", make)    # any other result as MinHook gave it
+        self.assertLess(make.index("MH_RemoveHook(at)"), make.rindex("MH_CreateHook(at, detour, orig)"))
+        self.assertIn("r == MH_OK ?", make)                                     # made again only once it is out
+        chk = body(reach, "static void hr_chk_hook(uint8_t* mod)")
+        for target in ("HR_MB_LOCALDROP", "HR_SQ_APPLY", "HR_PU_APPLY"):
+            self.assertIn(f"hr_mh_create(mod + {target},", chk)
+        self.assertNotIn("MH_CreateHook(", chk)
 
     def test_tick_and_film(self):
         update = body(src("reach.cpp"), "static void __fastcall h_hr_update(uint8_t* actions)")

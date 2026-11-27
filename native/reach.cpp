@@ -272,6 +272,23 @@ static uint8_t* g_hr_tp_mod;                    // the haloreach.dll the camera 
 static uint8_t* g_hr_tp_tried;                  // the one they were last tried on
 static bool g_hr_tp_first;                      // the first person update's hook is on too
 
+// (custom, Nov 27) a hook made again after haloreach.dll reloaded. MinHook keeps every hook it could not remove: a
+// remove of a hook whose dll has unloaded fails (its memory is gone) and the entry stays. botcore_pg64.log, Nov 27:
+// the dll moved from ...569E0000 to ...748C0000 and back after a match; at the old address again every create was
+// refused as already made: the players update a tick late ("h3 hook failed"), the member guard and netcheck never,
+// and in the film that followed a stand-in's bot came back on its stand-in machine (unlike in the match). Now that
+// the address is mapped again, the stale entry is removed (it writes back the same dll's own bytes; no thread can be
+// in it, its jump is not in the fresh code) and the hook made again.
+static MH_STATUS hr_mh_create(uint8_t* at, void* detour, void** orig) {
+    MH_STATUS s = MH_CreateHook(at, detour, orig);
+    if (s != MH_ERROR_ALREADY_CREATED) return s;
+    MH_STATUS r = MH_ERROR_UNSUPPORTED_FUNCTION;
+    __try { r = MH_RemoveHook(at); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    s = r == MH_OK ? MH_CreateHook(at, detour, orig) : s;
+    logf("reach: a hook left from an earlier load at %p %s", at, s == MH_OK ? "removed and made again" : "could not be made again");
+    return s;
+}
+
 static void hr_tp_unhook() {                    // (the dll reloaded: its old hooks out, our state with them)
     gr_tp_ok = false;
     gr_tp_on = false;
@@ -303,17 +320,17 @@ static void hr_tp_hook(uint8_t* mod) {
             logf("reach third person: the cameras are not the decoded build: no third person");
             return;
         }
-        if (MH_CreateHook(mod + HR_CAM_FOLLOW_UPDATE, (void*)&hr_follow_hook, (void**)&g_hr_follow_orig) != MH_OK) {
+        if (hr_mh_create(mod + HR_CAM_FOLLOW_UPDATE, (void*)&hr_follow_hook, (void**)&g_hr_follow_orig) != MH_OK) {
             logf("reach third person: the follow camera hook was not made: no third person");
             return;
         }
-        if (MH_CreateHook(mod + HR_CAM_SET, (void*)&hr_set_hook, (void**)&g_hr_set_orig) != MH_OK) {
+        if (hr_mh_create(mod + HR_CAM_SET, (void*)&hr_set_hook, (void**)&g_hr_set_orig) != MH_OK) {
             MH_RemoveHook(mod + HR_CAM_FOLLOW_UPDATE);
             logf("reach third person: the camera mode hook was not made: no third person");
             return;
         }
         bool first = !memcmp(mod + HR_CAM_FIRST_UPDATE, HR_CAM_FIRST_PROLOGUE, sizeof HR_CAM_FIRST_PROLOGUE) &&
-                     MH_CreateHook(mod + HR_CAM_FIRST_UPDATE, (void*)&hr_first_hook, (void**)&g_hr_first_orig) == MH_OK;
+                     hr_mh_create(mod + HR_CAM_FIRST_UPDATE, (void*)&hr_first_hook, (void**)&g_hr_first_orig) == MH_OK;
         if (MH_EnableHook(mod + HR_CAM_FOLLOW_UPDATE) != MH_OK || MH_EnableHook(mod + HR_CAM_SET) != MH_OK) {
             MH_RemoveHook(mod + HR_CAM_FOLLOW_UPDATE);
             MH_RemoveHook(mod + HR_CAM_SET);
@@ -1385,6 +1402,96 @@ static void hr_net_watch(uint8_t* tls, uint8_t* gg) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { logf("netwatch faulted"); }
 }
 
+// (custom, Nov 27) film check, for the owner's films that drop to MCC's menu ("film isn't available") a second or two
+// after the Spartans spawn (botcore_pg64.log: every bot film tonight; at the spawn all 16 bodies were where the match
+// had them). Each match and each viewing of a film writes, for its first FC_TICKS ticks, one line a tick: every live
+// player's unit, its position (the float bits) and a hash of the action it is given this tick, as the game gets them
+// (just before the players update). tools/film_check.py lines a film's file up with its match's and names the first
+// tick and player that differ. Files: <films folder>\check\<film key> match|film <time>.txt, the newest FC_KEEP kept.
+static FILE* g_fc;
+static uint64_t g_fc_key;
+static uint32_t g_fc_last, g_fc_ticks;
+static int g_fc_playback = -1;
+static const uint32_t FC_TICKS = 5400;
+static const int FC_KEEP = 16;
+
+void film_dir(wchar_t* out);                    // botcore.cpp: %LOCALAPPDATA%\ProjectProvingGrounds\films
+
+static void hr_fc_prune(const wchar_t* dir) {   // the newest FC_KEEP stay
+    wchar_t pat[MAX_PATH];
+    swprintf_s(pat, L"%s\\*.txt", dir);
+    struct ent { FILETIME t; wchar_t name[96]; };
+    static ent all[128];
+    int n = 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do { if (n < 128) { all[n].t = fd.ftLastWriteTime; wcsncpy_s(all[n].name, fd.cFileName, _TRUNCATE); n++; } }
+    while (FindNextFileW(h, &fd));
+    FindClose(h);
+    for (int i = 0; i < n; i++) {
+        int newer = 0;
+        for (int j = 0; j < n; j++) if (CompareFileTime(&all[j].t, &all[i].t) > 0) newer++;
+        if (newer >= FC_KEEP) { wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\%s", dir, all[i].name); DeleteFileW(p); }
+    }
+}
+
+static uint32_t hr_fc_hash(const uint8_t* p, size_t n) {   // FNV-1a
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 16777619u; }
+    return h;
+}
+
+static void hr_film_check(uint8_t* tls, uint8_t* gg, const uint8_t* actions) {
+    __try {
+        uint64_t key = film_hash(gg, HR_GG_OPTIONS);
+        uint32_t tick = *(uint32_t*)(gg + HR_GG_TICKS);
+        int pb = gg[HR_GG_PLAYBACK] != 0;
+        if (key != g_fc_key || pb != g_fc_playback || tick < g_fc_last) {
+            bool start = tick < 30;                  // a match's or a viewing's start; later = a rewind or a skip
+            if (g_fc) {
+                fclose(g_fc); g_fc = nullptr;
+                if (!start) logf("filmcheck: the film went back to tick %u: this viewing's check ends there", tick);
+            }
+            g_fc_key = key; g_fc_playback = pb; g_fc_ticks = 0;
+            if (start) {
+                wchar_t dir[MAX_PATH], p[MAX_PATH];
+                film_dir(dir);
+                wcscat_s(dir, L"\\check");
+                CreateDirectoryW(dir, nullptr);
+                hr_fc_prune(dir);
+                SYSTEMTIME st; GetLocalTime(&st);
+                swprintf_s(p, L"%s\\%016llx %s %04u%02u%02u-%02u%02u%02u.txt", dir, (unsigned long long)key,
+                           pb ? L"film" : L"match", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+                if (_wfopen_s(&g_fc, p, L"w") != 0) g_fc = nullptr;
+                if (g_fc) {
+                    fprintf(g_fc, "filmcheck 1 key %016llx %s netbots %u\n", (unsigned long long)key, pb ? "film" : "match", g_netbots);
+                    logf("filmcheck: writing %ls", p);
+                }
+            }
+        }
+        g_fc_last = tick;
+        if (!g_fc) return;
+        if (g_fc_ticks++ >= FC_TICKS) { fclose(g_fc); g_fc = nullptr; logf("filmcheck: %u ticks written", FC_TICKS); return; }
+        uint32_t mask = *(const uint32_t*)(actions + 8);
+        fprintf(g_fc, "%u %04x", tick, mask & 0xFFFF);
+        for (int i = 0; i < HB_MAX_PLAYERS; i++) {
+            if (!hr_live(tls, i)) continue;
+            uint32_t uh = *(uint32_t*)(hr_player(tls, i) + 0x28);
+            uint8_t* u = uh != 0xFFFFFFFFu ? hr_object(tls, uh) : nullptr;
+            uint32_t pos[3] = {};
+            if (u) memcpy(pos, u + 0x44, sizeof pos);
+            uint32_t ah = mask >> i & 1 ? hr_fc_hash(actions + 0x10 + (size_t)i * HR_ACTION, HR_ACTION) : 0;
+            fprintf(g_fc, " %d:%08x:%08x,%08x,%08x:%08x", i, uh, pos[0], pos[1], pos[2], ah);
+        }
+        fputc('\n', g_fc);
+        if (g_fc_ticks % 30 == 0) fflush(g_fc);          // (read while MCC still runs)
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (g_fc) { fclose(g_fc); g_fc = nullptr; }
+        logf("filmcheck faulted: off for this match");
+    }
+}
+
 static void __fastcall h_hr_update(uint8_t* actions) {
     if (g_shm) {
         g_shm->game_tick++;
@@ -1534,6 +1641,7 @@ static void __fastcall h_hr_update(uint8_t* actions) {
                 }
                 if (g_netbots >= 3) hr_net_relay(tls, actions);   // (netrelay: the member bots' input, as written)
             }
+            if (tls && gg) hr_film_check(tls, gg, actions);    // (custom, Nov 27) match vs film, tick by tick
         } __except (EXCEPTION_EXECUTE_HANDLER) { g_shm->cmd_fault = 2; }
     }
     o_hr_update(actions);
@@ -1648,7 +1756,7 @@ static void hr_chk_hook(uint8_t* mod) {
     if (g_netbots >= 3) {
         static const uint8_t ld[6] = { 0x48, 0x89, 0x5C, 0x24, 0x18, 0x48 };
         if (!memcmp(mod + HR_MB_LOCALDROP, ld, 6) &&
-            MH_CreateHook(mod + HR_MB_LOCALDROP, (void*)&h_hr_localdrop, (void**)&o_hr_localdrop) == MH_OK &&
+            hr_mh_create(mod + HR_MB_LOCALDROP, (void*)&h_hr_localdrop, (void**)&o_hr_localdrop) == MH_OK &&
             MH_EnableHook(mod + HR_MB_LOCALDROP) == MH_OK) {
             g_hr_drop = mod;
             logf("netmembers: guarding the bot members while a match runs");
@@ -1660,9 +1768,13 @@ static void hr_chk_hook(uint8_t* mod) {
         logf("netcheck: not this haloreach.dll's code, not hooked");
         return;
     }
-    if (MH_CreateHook(mod + HR_SQ_APPLY, (void*)&h_hr_sq_apply, (void**)&o_hr_sq_apply) != MH_OK) return;
-    if (MH_CreateHook(mod + HR_PU_APPLY, (void*)&h_hr_pu_apply, (void**)&o_hr_pu_apply) != MH_OK) {
+    if (hr_mh_create(mod + HR_SQ_APPLY, (void*)&h_hr_sq_apply, (void**)&o_hr_sq_apply) != MH_OK) {
+        logf("netcheck: the hook was not made, not watching");    // (custom, Nov 27: it said nothing)
+        return;
+    }
+    if (hr_mh_create(mod + HR_PU_APPLY, (void*)&h_hr_pu_apply, (void**)&o_hr_pu_apply) != MH_OK) {
         MH_RemoveHook(mod + HR_SQ_APPLY);
+        logf("netcheck: the hook was not made, not watching");
         return;
     }
     MH_EnableHook(mod + HR_SQ_APPLY);
@@ -1689,7 +1801,7 @@ void reach_watch() {
     g_hr = h3;
     g_hr_tls_index = tls_index_of(h3);
     for (int i = 0; i < HB_MAX_PLAYERS; i++) g_shm->bot_player_index[i] = -1;
-    if (MH_CreateHook(h3 + HR_PLAYERS_UPDATE, (void*)&h_hr_update, (void**)&o_hr_update) != MH_OK ||
+    if (hr_mh_create(h3 + HR_PLAYERS_UPDATE, (void*)&h_hr_update, (void**)&o_hr_update) != MH_OK ||
         MH_EnableHook(h3 + HR_PLAYERS_UPDATE) != MH_OK) {
         logf("h3 hook failed at %p", h3);
         return;
