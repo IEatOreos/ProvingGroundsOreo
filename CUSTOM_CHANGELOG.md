@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### A flag carrier goes straight home: no side zone, and none it is already past, 2026-11-28
+
+The owner's F9 report on Tempest (multi-flag CTF, variant `v1c6d1b1d`, report 20261128-174410): "Bot had their fglag in our base, decided to run it back to middle". Then, after the diagnosis: "Both fixes".
+
+- **Why:** 1PumpNoChump took the enemy flag at 309 s. At 311 s, on foot at (13.9, -2.9), `Bot.detour` picked a side zone for the long trip home, Mid, 57 degrees off the straight line (a top-tier Rusher or other high-routes bot takes one 80-100% of the time). It then rode our Warthog to (7.24, 13.0) by our base, 21 u from home. In a vehicle `think` returns before `detour`, so Mid was still set when it got out. After a 4 s stall by the parked Warthog it walked south toward Mid (its route matched the nav's route to Mid point for point, its goal home throughout) and died at (5, 7). The home lane (`pick_route`, `objective_point`) had already dropped Mid at 315 s: that list skips stops a bot is past, `detour` did not.
+- **`brain/bot.py` `Bot.detour`:** a bot carrying the flag (`me.has_flag`) gets no side zone and loses any it had; it goes home by its home lane. A side zone is also dropped once the bot is nearer its goal than the zone is (the via points' rule), not only within 3 u of it; the goal's key is kept, so no new zone is picked for the same trip. This applies to every tier and to objective and hunt trips on every map.
+- **Checks:** new `tools/test_carrier_detour.py` (5 tests on Tempest's zones at the report's spots: a walker still takes a side zone; a carrier never does, over 20 seeds; picking the flag up drops the zone; Mid is dropped by our base after the ride and kept while still ahead). Three of them fail on the old code (the carrier picked Mid by itself). Full suite 1,892 tests: only the 2 Cage man-cannon failures that were there before (`test_layout_lifts.py`, local map data). Not yet played in a match.
+- **Seen, not changed:** while a carrier rides in a vehicle the flag reads at about (-0.15, -0.16, 0.3), the middle of the map (304-309 s and 313-318 s); and the 4 s stall getting out beside the parked Warthog.
+
 ### LiDAR Simulator: your saved paths under the bots' scan, 2026-11-28
 
 The owner: "So why is it when I load up my lidar simulator of tempest. Its not showing my paths. I though it was saving everytime I play?" Then: "Yes, add that".

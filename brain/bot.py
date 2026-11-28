@@ -10144,6 +10144,13 @@ class Bot:
         (flankers most). Reached: on to the goal."""
         if kind not in ("objective", "hunt") or s.p.routes <= 0:
             return point
+        if getattr(me, "has_flag", False):
+            # (custom, Nov 28) a flag carrier goes home by its home lane (director: pick_route, home=True), no side zone
+            # on top. The owner's Tempest report 20261128-174410, "Bot had their fglag in our base, decided to run it
+            # back to middle": the carrier took Mid as its side zone, rode our Warthog past it to our base and walked
+            # back to it from 21 u off home, and died there
+            s.detour_pt = None
+            return point
         key = (kind, round(point.x), round(point.y))
         if getattr(s, "detour_key", None) != key:
             s.detour_key, s.detour_pt = key, None
@@ -10163,7 +10170,9 @@ class Bot:
                 if cands:
                     s.detour_pt = s.rng.choice(cands)
         if s.detour_pt is not None:
-            if (me.pos - s.detour_pt).flat() < 3.0:
+            # reached, or passed: nearer the goal than the zone is (a ride, a chase took it there another way; the via
+            # points' rule, objective_point). A ride skips this code, so the zone is still set when the bot gets out
+            if (me.pos - s.detour_pt).flat() < 3.0 or (me.pos - point).flat() < (s.detour_pt - point).flat():
                 s.detour_pt = None
             else:
                 s.way_key = None          # (headway: the goal's clock waits while we go round)
