@@ -277,6 +277,7 @@
     <div class="key"><span class="sw" style="background:#ffb31f;height:16px"></span>Fence (grate, railing, mesh): a wall bots see and shoot through</div>
     <div class="key"><span class="sw" style="background:var(--gold)"></span>Floor people walked</div>
     <div class="key"><span class="sw" style="background:var(--violet)"></span>Floor walked crouched (every bot crouches here)</div>
+    <div class="key" data-layer="mine"><span class="sw" style="background:var(--gold);opacity:.35"></span>Your saved paths: floor you walked in your matches (faint; crouched in violet)</div>
     <div class="key" data-layer="trail"><span class="sw" style="background:var(--magenta)"></span>Jump or fall that landed (alive 5 s after)</div>
     <div class="key" data-layer="trail"><span class="sw" style="background:#fff;opacity:.55"></span>In the air, or landed under 5 s ago (kept if still alive at 5 s)</div>
     <div class="key" data-layer="feat weap"><span class="sw dot" style="background:var(--orange)"></span>Weapon spot (name shown) <span class="sw dia" style="background:#f273ff;margin-left:6px"></span>powerup</div>
@@ -319,6 +320,7 @@
     <button id="b-drive" aria-pressed="true" aria-keyshortcuts="V"><span class="sw-track" aria-hidden="true"></span><span class="lname">Vehicle drives</span><kbd>V</kbd></button>
     <button id="b-trail" aria-pressed="true" aria-keyshortcuts="P"><span class="sw-track" aria-hidden="true"></span><span class="lname">Air paths</span><kbd>P</kbd></button>
     <button id="b-old" aria-pressed="true" aria-keyshortcuts="E"><span class="sw-track" aria-hidden="true"></span><span class="lname">Earlier runs</span><kbd>E</kbd></button>
+    <button id="b-mine" aria-pressed="false" aria-keyshortcuts="Y" hidden title="Where you walked in your matches on this map (its match scan), faint under the bots' scan"><span class="sw-track" aria-hidden="true"></span><span class="lname">Your saved paths</span><kbd>Y</kbd></button>
     <button id="b-grid" aria-pressed="true" aria-keyshortcuts="G"><span class="sw-track" aria-hidden="true"></span><span class="lname">Grid</span><kbd>G</kbd></button>
   </section>
   <section id="edit" class="card" aria-labelledby="edit-h">
@@ -573,7 +575,8 @@ const seen = new Set();
 let cell = 0.25, zstep = 0.1, seq = 0, mode = "", gotData = false, lastOk = 0, failed = false;
 let session = null;   // which mapper run this page shows; a new one (next match, other map) reloads the page
 let zmin = Infinity, zmax = -Infinity, bounds = null, humans = [];
-const show = { old: true, trail: true, dead: true, link: true, grid: true, follow: false, weap: true, airsp: true, feat: true, kinds: true, drive: true };
+const show = { old: true, trail: true, dead: true, link: true, grid: true, follow: false, weap: true, airsp: true, feat: true, kinds: true, drive: true,
+               mine: false };   // (custom, Nov 28) mine: the simulator's "Your saved paths" (loadMine), on once loaded
 const weapBuf = new Buf(); let weapons = [];
 
 function addCell(c, isOld) {
@@ -919,7 +922,7 @@ const legend = $("legend");       // open or closed, kept between visits
 if (localStorage.getItem("lidar.legend") === "closed") legend.open = false;
 legend.addEventListener("toggle", () => localStorage.setItem("lidar.legend", legend.open ? "open" : "closed"));
 legendRows();
-for (const k of ["old", "trail", "dead", "link", "grid", "follow", "weap", "airsp", "feat", "kinds", "drive"]) $("b-" + k).onclick = () => toggle(k);
+for (const k of ["old", "trail", "dead", "link", "grid", "follow", "weap", "airsp", "feat", "kinds", "drive", "mine"]) $("b-" + k).onclick = () => toggle(k);
 $("b-top").onclick = () => { cam.pitch = 1.55; };
 $("b-reset").onclick = () => fit();
 addEventListener("keydown", e => {
@@ -928,7 +931,9 @@ addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT") return;
   if (e.key.toLowerCase() === "l") { showMaps(!$("maps").classList.contains("on")); return; }
   if (e.key.toLowerCase() === "c" && simState && simState.current) { setCover(!coverMode); return; }
-  const m = { e: "old", p: "trail", d: "dead", j: "link", g: "grid", f: "follow", w: "weap", a: "airsp", m: "feat", k: "kinds", v: "drive" }[e.key.toLowerCase()];
+  const m = { e: "old", p: "trail", d: "dead", j: "link", g: "grid", f: "follow", w: "weap", a: "airsp", m: "feat", k: "kinds", v: "drive",
+              y: "mine" }[e.key.toLowerCase()];
+  if (m === "mine" && $("b-mine").hidden) return;    // (only the simulator has it)
   if (m) toggle(m); else if (e.key.toLowerCase() === "t") cam.pitch = 1.55; else if (e.key.toLowerCase() === "r") fit();
   else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown"].includes(e.key)) {
     held.add(e.key); if (e.shiftKey) held.add("Shift");   // (custom, Nov 13: moved in frame while held, moveCam)
@@ -997,6 +1002,27 @@ async function loadOverlay(name) {
     if (ovl.floor.n && !gotData) msg("");
   } catch (e) { $("mapsub").textContent = mapLine + " · the simulator's scan could not be loaded"; }
 }
+// (custom, Nov 28, the owner: "when I load up my lidar simulator of tempest. Its not showing my paths. I though it was
+// saving everytime I play?" ... "Yes, add that") The simulator draws only its own bots' scan (lidar_sim.json); the floor
+// you walked in matches is in the map's match scan (lidar.json, HumanWatch). Your cells of it, faint, under the bots'
+const mine = { floor: new Buf(), crouch: new Buf(), air: new Buf() };   // scan: "Your saved paths" (Y)
+async function loadMine(name) {
+  try {
+    const d = await (await fetch("/map?name=" + encodeURIComponent(name) + "&src=scan")).json();
+    if (d.src !== "scan") return;                // (no match scan: the server sent the simulator's, not yours)
+    for (const c of d.walk || []) {
+      const x = c[0] * d.cell, y = c[1] * d.cell, z = c[2] * d.zstep;
+      if (c[3] === KIND_HUMAN) mine.floor.push(x, y, z);
+      else if (c[3] === KIND_CROUCH) mine.crouch.push(x, y, z);
+      else if (c[3] === KIND_AIR) mine.air.push(x, y, z);
+    }
+    const n = mine.floor.n + mine.crouch.n;
+    if (!n && !mine.air.n) return;
+    const b = $("b-mine");
+    b.hidden = false; b.title = n.toLocaleString() + " floor cells you walked in your matches on this map, faint under the bots' scan (Y)";
+    if (!show.mine) toggle("mine");
+  } catch (e) { /* (no match scan of it: nothing to add) */ }
+}
 function saveLast(name, src) {   // the LiDAR Viewer reopens the map (and scan) shown last (tools/lidar.py view)
   fetch("/last?name=" + encodeURIComponent(name) + "&src=" + src, { method: "POST", headers: { "X-LiDAR": "last" } }).catch(() => {});
 }
@@ -1061,6 +1087,7 @@ async function loadStored() {
       if (curSrc === "both") loadOverlay(d.map);
       saveLast(d.map, curSrc);
     }
+    if (mode === "sim" && !browsing) loadMine(d.map);   // (custom, Nov 28) the map it is mapping: your saved paths
     if (browsing) {             // another map than the one being mapped: its stored scan, no live polling
       setLinks(d.links || []); setWeapons(d.weapons); setDeaths(storedDeaths, falls, otherDeaths);
       $("nfalls").textContent = falls.n.toLocaleString();
@@ -1429,6 +1456,11 @@ function frame() {
   points(people, -17, GOLD, 1, false);
   if (show.weap) points(weapBuf, -10, [1, 0.6, 0.24, 1], 1, false);
   gl.depthMask(false);
+  if (show.mine) {              // (custom, Nov 28) the simulator: where you walked in your matches, faint, under its scan
+    points(mine.floor, cell * 1.1, [1, 0.79, 0.3, 0.35], 0, false);
+    points(mine.crouch, cell * 1.15, [0.71, 0.55, 1, 0.4], 0, false);
+    if (show.trail) points(mine.air, cell * 0.28, [1, 0.36, 0.85, 0.2], 0, false);
+  }
   if (show.old) {               // dimmed beside a live run; full strength when it is all there is
     const a = mode === "stored" ? 1 : 0.38;
     points(old[KIND_BOT], cell * 1.05, [1, 1, 1, a], 0, true);

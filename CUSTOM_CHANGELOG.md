@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### LiDAR Simulator: your saved paths under the bots' scan, 2026-11-28
+
+The owner: "So why is it when I load up my lidar simulator of tempest. Its not showing my paths. I though it was saving everytime I play?" Then: "Yes, add that".
+
+- **Why:** his matches do save. HumanWatch writes the floor people walk into the map's match scan, `maps/<map>/lidar.json`, or a Forge variant's own folder. His Tempest matches (Nov 26-27) were on its variant "Tempest" (`reach_dlc_medium/variants/v1c6d1b1d`, "Tempest: Tempest" in the list): 106 minutes walked, 75,215 floor cells, 356 jumps, written after every match. Plain Tempest's file has only jumps (last written Nov 13). The simulator draws only its own bots' scan (`lidar_sim.json`), so the floor he walked never showed there.
+- **`tools/lidar_view.html`:** in the simulator (its running map, not a browsed one), **Your saved paths** (layer button and key Y, a legend row). It reads the map's match scan (`/map?src=scan`): people's floor (faint gold), crouched floor (violet) and air paths (faint magenta, with Air paths on). Drawn see-through under the bots' scan, on when there is any. Never the simulator's own scan: when a map has no match scan the server sends the simulator's, and the layer is left out. Nothing new is written anywhere.
+- **Checks:** new `tools/test_lidar_saved_paths.py` (4 tests: the page's layer and its load and draw, and the simulator's `/map` handing a map's match scan); `tools/test_lidar_drives.py` page needle updated for the layer list. Seen in a simulator-mode view on his Tempest variant, its own scan empty in the scratchpad: 15,703 of his floor cells and 16,666 air-path cells drawn, Y toggling them, no console errors. A full simulator run on it was not started (it writes the variant's sim scan).
+
 ### Reach films: a check of where a film leaves its match; hooks made again after a reload, 2026-11-27
 The owner: "Our halo reach theater isnt letting me watch clips anymore. Its crashing to main menu saying the film isnt avalible", "Like right as we get into the clip and play liek a second or two it crashes", "Yes, build it".
 - **Found (`botcore_pg64.log`, five films of his bot games, Nov 27):** each film loaded and its 16 Spartans spawned exactly where the match had them (every position the same), and MCC dropped it between ticks 603 and 1200, as the bots began to move. A Reach film re-runs its match; the bots' input comes from botcore's own recording (`native/film.cpp`), so any difference makes the film go another way. The same film once played to tick 3058 and another time dropped after the spawn: something on our side differs between viewings. The cause is not found yet; this adds the check that finds it.

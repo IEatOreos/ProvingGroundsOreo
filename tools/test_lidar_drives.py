@@ -141,7 +141,7 @@ class PageTests(unittest.TestCase):
     def test_view_draws_and_polls_rides(self):
         page = (ROOT / "tools" / "lidar_view.html").read_text(encoding="utf-8")
         for needle in ('id="b-drive"', "rsince=", "setRides(d.rides)", "addRides(d.rides)", 'data-layer="drive"',
-                       'v: "drive"', '"kinds", "drive"]'):
+                       'v: "drive"', '"kinds", "drive", "mine"]'):   # (Nov 28: "mine" after it, Your saved paths)
             self.assertIn(needle, page)
 
 
