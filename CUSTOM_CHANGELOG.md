@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+### Bots board and enter a Reach Warthog only inside the seat's prompt, on its side, 2026-11-28
+
+- **Why:** your hijack report, "The distance right now I feel is too far", and the side rule: "if you hijack from the passenger side, youll enter the warthog if its empty, or rip the passenger out". Your recording (`logs/seat_entries_20261128-205211`, Boneyard, stopped at each prompt's edge; "All three warthogs should be the same"):
+  - Driver: from the left, nose to back, 0.96-1.01 u from the seat.
+  - Passenger: from the right, 0.96-1.06 u from the seat.
+  - Gun: from behind, far right to far left, 0.87-1.08 u from the seat.
+  - Seats taken about 0.45 u left / right of the middle and 0.9 u behind it.
+- **Before:** bots pressed Use within 2.6 u of the middle (up to 3.1 u on the driver's side), from any side, and asked for `warthog_b_d` and `warthog_b_p` in turn, a second each. Native seats them with no prompt of the game's, so they got in from 1.2-1.7 u farther than you can, and on either side.
+- **Change (`brain/vehicles.py`, `brain/bot.py`, the "board" goal):** for the Warthog, the gauss Warthog and the rocket Warthog in Reach, with the facing read:
+  - The bot picks the taken seat nearest it: driver, passenger or gunner (your pick: all three). It keeps that pick for that vehicle while the seat is taken.
+  - It walks to 0.6 u out from that seat on its side.
+  - It presses Use only where that seat is the nearest one and within `BOARD_PRESS_R` = 0.9 u (your pick: a little inside your 1.0 u edge).
+  - It asks for that side's boarding seat: 2 `warthog_b_d`, 3 `warthog_b_p`, or the gun's 1 `warthog_b_g`.
+  - Other vehicles, the troop Warthog, and a Warthog whose facing is unread keep the old rule.
+- **Checks:**
+  - New `tools/test_warthog_board.py`, 10 tests:
+    - All nine of your entries name the right seat by the nearest-seat rule.
+    - No press 2 u off the side; a press at the driver's door asks for 2.
+    - No press on the passenger side when only the driver is in; with a passenger, 3; the gunner from behind, the gun's 1.
+    - The old rule without facing, and Halo 4 unchanged. With the new choice off, 5 of the 7 press tests fail.
+  - `tools/test_h4_pickup_board.py`'s Reach boarding-seat check now uses a Ghost: from straight behind a Warthog, its driver was the gun's prompt.
+- **Entering too (your pick):** getting into an empty or friendly Warthog (the "vehicle" goal) works the same way. The bot walks to 0.6 u out from the seat it wants and presses only where that seat is the nearest and within 0.9 u; before, it pressed within 1.6 u of its door spot or 2.2 u of the middle, any side. It asks for the seat itself as before (driver 0, passenger 1, the gun's 0).
+  - 4 more tests in `tools/test_warthog_board.py`: the driver's seat from its door; nothing 2 u off the side or from the passenger side; the gun from behind for a bot told to ride. With the rule off, the two "nothing" tests fail.
+  - Full suite: 1,946 tests, with the same 2 `test_layout_lifts` Cage failures as before. Not tried in a game yet.
+
+### Seat entry recorder: where you stand when you get into a Reach seat, 2026-11-28
+
+- **Why:** your hijack report (handed over from the "Lidar vehicle mapping" session): "Im going to record the distance a bot can hijack a vehicle, and the correct side it hijacks from. The distance right now I feel is too far." You enter empty seats instead of hijacking: a hijack's prompt reaches as far as an enter prompt, and on a vehicle with more seats the side picks the seat.
+- **What bots do now (not changed yet):**
+  - They press Use within 1.8 u of the driver's seat point or 2.6 u of the vehicle's middle (`brain/bot.py`, the "board" goal), from any side.
+  - They ask for the boarding seats in turn, a second each (`vehicles.REACH_BOARD`). A Warthog's are seat 2 `warthog_b_d` (the driver's side) and seat 3 `warthog_b_p` (the passenger's side), by `maps/_shapes/reach_seats.json`.
+  - `native/reach.cpp` puts them in the asked-for seat of the nearest vehicle within 3 u, so the game's own prompt reach and side never apply to bots.
+- **New `tools/seat_entry_recorder.py` (read-only):**
+  - About 30 reads a second: your position, what you ride (unit +0x14) and your seat (unit +0x336, native's own read).
+  - On each entry it logs the seat's name, the vehicle's place and facing, and where you stood: the last place you stood still 0.25 s or more within 3 s before getting in, else the last place on foot. That spot is given as ahead / left / up of the vehicle's middle in its own frame, and as a side.
+  - Writes `logs/seat_entries_<stamp>/entries.jsonl` and `summary.txt` (per vehicle and seat: entries, the farthest and median reach, ahead / left ranges, sides). Run with `python\python.exe tools\seat_entry_recorder.py`; stop with Ctrl+C.
+- **Checks:**
+  - New `tools/test_seat_entry_recorder.py`, 8 tests: the vehicle frame, where you stood (stood or moving), one entry per getting in, the real seat names and the summary.
+  - One live read-only read in your running match: your position, the Warthog's and Ghost's places and facings (unit vectors) read right.
+  - The seat number is not yet checked in a seat.
+
 ### A lift chosen is kept through a short fight, then taken with no new roll, 2026-11-28
 
 - **Why:** your Highlands report 20261128-194320, "they barely go up. Even though there is a gravity lift". Bots rode the two base lifts 13 times in 12 minutes, 11 of those defenders riding their own. Of the attackers' lift choices traced, in 11 of 13 a fight, retreat, hunt or boarding took over within about 0-5 s. That dropped the choice, and after the fight the 60% lift chance was rolled again (10 s before the next roll on that goal when it failed).

@@ -110,9 +110,11 @@ class BoardTests(unittest.TestCase):
             self.assertEqual(self.board("h4_test", kind), {(vehicles.H4_BOARD_SEAT, False)}, kind)
 
     def test_reach_keeps_its_boarding_seats(self):
-        seats = self.board("reach_test", "warthog")
+        # (custom, Nov 28: a Ghost; a Warthog is boarded by its seat's side now, tools/test_warthog_board.py, and from
+        # behind its driver here was the gun's prompt)
+        seats = self.board("reach_test", "ghost")
         self.assertTrue(seats)
-        self.assertTrue(all(s[0] in vehicles.REACH_BOARD["warthog"] for s in seats), seats)
+        self.assertTrue(all(s[0] in vehicles.REACH_BOARD["ghost"] for s in seats), seats)
 
 
 class NativeTests(unittest.TestCase):

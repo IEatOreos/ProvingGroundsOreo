@@ -4267,6 +4267,13 @@ class Bot:
                 ce = s.game == "ce" and bool(v.get("fwd"))
                 vp = s.seat_point(v, want, side=1 if getattr(s, "enter_tries", 0) // 90 % 2 == 0 else -1, close=ce)
                 vp = s.air_board_point(now, me, v, vp, want)   # (custom, Nov 25: an aircraft from its open side)
+                # (custom, Nov 28) a Reach Warthog: to its seat's side and in by that seat's prompt (the owner's seat
+                # entries, vehicles.WARTHOG_SEATS: about 1.0 u from each seat; "entering too", his pick)
+                hog_in = (s.game == "reach" and want in vehicles.WARTHOG_SEATS
+                          and (v["kind"] in vehicles.WARTHOG_KINDS or vehicles.kind_of(v["kind"]) in vehicles.WARTHOG_KINDS)
+                          and vehicles.warthog_spot(v, want) is not None)
+                if hog_in:
+                    vp = Vec(*vehicles.warthog_spot(v, want, vehicles.BOARD_STAND))
                 foe = s.vehicle_way_target(now, me, snap, vp)
                 if foe is not None:
                     # (custom, Nov 15, the owner: "make bots fight on the way to a vehicle") the fight's aim and trigger
@@ -4306,6 +4313,12 @@ class Bot:
                            if k in ((vehicles.spec(v["kind"]) or {}).get("seats") or ())]
                     near_door = dist(me.pos, Vec(*v["pos"])) < 1.8 and all(
                         dist(me.pos, vp) <= dist(me.pos, q) + 0.05 for q in pts)
+                elif hog_in:
+                    # (custom, Nov 28) Use only where the seat it wants is the nearest, within BOARD_PRESS_R (was 1.6 u of
+                    # its door spot or 2.2 u of the middle, any side)
+                    near = vehicles.warthog_nearest(v, (me.pos.x, me.pos.y))
+                    near_door = (near is not None and near[0] == want and near[1] <= vehicles.BOARD_PRESS_R
+                                 and abs(me.pos.z - v["pos"][2]) < 1.5)
                 else:
                     near_door = dist(me.pos, vp) < 1.6 or dist(me.pos, Vec(*v["pos"])) < 2.2
                 if near_door:
@@ -4333,9 +4346,20 @@ class Bot:
             if vehicles.kind_of(v["kind"]) in vehicles.TANKS and f and math.hypot(f[0], f[1]) > 0.1:
                 n = math.hypot(f[0], f[1])    # a tank from its front (the player's board, BOARD_FRONT)
                 vp = Vec(v["pos"][0] + f[0] / n * BOARD_FRONT, v["pos"][1] + f[1] / n * BOARD_FRONT, v["pos"][2])
+            hog = s.hog_board_seat(me, v, arg)   # (custom, Nov 28) a Reach Warthog: a seat with a man in, by its side
+            if hog is not None:
+                vp = Vec(*vehicles.warthog_spot(v, hog, vehicles.BOARD_STAND))
             s.move_to(me, vp, act, nav)
             act.yaw, act.pitch = s.aim.step(now, dt, me, None, Vec(*v["pos"]), Vec(), False)
-            if dist(me.pos, vp) < 1.8 or dist(me.pos, Vec(*v["pos"])) < 2.6:
+            if hog is not None:
+                # (custom, Nov 28) Use only inside that seat's prompt, on its side: the seat nearest us is that one, within
+                # BOARD_PRESS_R (the owner's Warthog: about 1.0 u from each seat; bots pressed 2.6 u from the middle)
+                near = vehicles.warthog_nearest(v, (me.pos.x, me.pos.y))
+                press = (near is not None and near[0] == hog and near[1] <= vehicles.BOARD_PRESS_R
+                         and abs(me.pos.z - v["pos"][2]) < 1.5)
+            else:
+                press = dist(me.pos, vp) < 1.8 or dist(me.pos, Vec(*v["pos"])) < 2.6
+            if press:
                 act.action = int(now * 6) % 2 == 0
                 # Use beside it that does not take within BOARD_GIVE_UP: that vehicle is left alone BOARD_BAN s (live
                 # Avalanche 064500: #7 pressed Use 1.3 u from a Warthog's seat 200 s, its driver fleeing into a wall
@@ -4345,7 +4369,8 @@ class Bot:
                     t = s.board_try = (arg, now)
                 # (Reach: its boarding seats, a second each; the other games' seat numbers are not Reach's. Halo 4,
                 # custom Nov 8: one of its boarding / hijack spots, botcore's pick, vehicles.H4_BOARD_SEAT)
-                seat = (vehicles.H4_BOARD_SEAT, False) if s.game == "h4" else \
+                seat = (vehicles.H4_BOARD_SEAT, False) if s.game == "h4" else vehicles.WARTHOG_BOARD[hog] \
+                    if hog is not None else \
                     vehicles.reach_seat(v["kind"], "board" if s.game == "reach" else "driver", int(now - t[1]))
                 if seat:
                     act.seat, act.turret = seat
@@ -6537,6 +6562,28 @@ class Bot:
             act.action = (getattr(s, "now", 0.0) % TAKE_TAP_S) < TAKE_TAP_S / 2   # down half the beat, up half
         else:
             act.action = True
+
+    def hog_board_seat(s, me, v, handle):
+        """(custom, Nov 28) The seat of a Reach Warthog a boarder goes for: of those with a man in (vehicles.warthog_taken:
+        the driver, the passenger, the gunner; the owner: all three), the one whose prompt spot is nearest us, kept for
+        this vehicle while that seat stays taken (s.hog_seat). None: not a Reach Warthog, or its facing unread (the
+        old rule then: the driver's door, the middle's 2.6 u)."""
+        if getattr(s, "game", None) != "reach" or (v["kind"] not in vehicles.WARTHOG_KINDS
+                                                  and vehicles.kind_of(v["kind"]) not in vehicles.WARTHOG_KINDS):
+            return None
+        taken = vehicles.warthog_taken(v)
+        if not taken or vehicles.warthog_spot(v, taken[0]) is None:
+            return None
+        keep = getattr(s, "hog_seat", None)
+        if keep is not None and keep[0] == handle and keep[1] in taken:
+            return keep[1]
+
+        def far(k):
+            p = vehicles.warthog_spot(v, k, vehicles.BOARD_STAND)
+            return math.hypot(me.pos.x - p[0], me.pos.y - p[1])
+        seat = min(taken, key=far)
+        s.hog_seat = (handle, seat)
+        return seat
 
     @staticmethod
     def seat_point(v, seat, side=1, close=False):

@@ -391,6 +391,64 @@ REACH_BOARD = {"warthog": (2, 3), "rwarthog": (2, 3), "gauss": (2, 3), "mongoose
                "ghost": (1, 2, 3), "wraith": (1, 2, 3), "revenant": (2, 3), "banshee": (1, 2), "falcon": (6, 7)}
 
 
+# (custom, Nov 28) a Reach Warthog's seats for a boarder, by the owner's seat entries (tools/seat_entry_recorder.py,
+# logs/seat_entries_20261128-205211, Boneyard; his: "All three warthogs should be the same"): each seat's prompt reaches
+# about SEAT_PROMPT_R from the seat itself, on its own side (driver: left, nose to back; passenger: right; the gun: from
+# behind, far right to far left; 0.87-1.08 u, at the prompt's edge), and a hijack's prompt is the enter prompt's ("if you
+# hijack from the passenger side, youll enter the warthog if its empty, or rip the passenger out"). Bots pressed within
+# 2.6 u of the middle, any side, asking for both boarding seats in turn (REACH_BOARD); native seats them with no prompt
+WARTHOG_KINDS = ("warthog", "gauss", "rwarthog")
+WARTHOG_SEATS = {"driver": (0.0, 0.45), "passenger": (0.0, -0.45), "gunner": (-0.9, 0.0)}   # (ahead, left) of the middle
+WARTHOG_OUT = {"driver": (0.0, 1.0), "passenger": (0.0, -1.0), "gunner": (-1.0, 0.0)}      # each seat's side, outward
+WARTHOG_BOARD = {"driver": (2, False), "passenger": (3, False), "gunner": (1, True)}   # warthog_b_d, _b_p, the gun's _b_g
+SEAT_PROMPT_R = 1.0      # u: the game's prompt from the seat (measured)
+BOARD_PRESS_R = 0.9      # u: a bot presses Use this near the seat (the owner's pick: a little inside his edge)
+BOARD_STAND = 0.6        # u: out from the seat on its side: where a boarder walks to
+
+
+def _frame(v):
+    """(fx, fy): a vehicle's facing, flat and unit; None unread or upright."""
+    f = v.get("fwd")
+    if not f or math.hypot(f[0], f[1]) < 0.1:
+        return None
+    n = math.hypot(f[0], f[1])
+    return f[0] / n, f[1] / n
+
+
+def warthog_spot(v, seat, out=0.0):
+    """(x, y, z): a Warthog's seat (WARTHOG_SEATS), out u farther on its side; None with no facing read."""
+    fr = _frame(v)
+    if fr is None:
+        return None
+    fx, fy = fr
+    a, l = WARTHOG_SEATS[seat]
+    oa, ol = WARTHOG_OUT[seat]
+    a, l = a + oa * out, l + ol * out
+    x, y, z = v["pos"]
+    return x + fx * a - fy * l, y + fy * a + fx * l, z
+
+
+def warthog_nearest(v, pos):
+    """(seat, flat distance) of a Warthog's seat nearest pos (the prompt the game would show there); None unread."""
+    best = None
+    for k in WARTHOG_SEATS:
+        p = warthog_spot(v, k)
+        if p is None:
+            return None
+        d = math.hypot(pos[0] - p[0], pos[1] - p[1])
+        if best is None or d < best[1]:
+            best = (k, d)
+    return best
+
+
+def warthog_taken(v):
+    """A Warthog's seats with someone in: the gun when its gunner is on (v["gunner"]), then the driver, then the
+    passenger, by its riders."""
+    gun = bool(v.get("gunner"))
+    rest = int(v.get("riders") or 0) - (1 if gun else 0)
+    return (["driver"] if rest >= 1 else []) + (["passenger"] if rest >= 2 else []) + (["gunner"] if gun else [])
+
+
 # (custom, Nov 8) Halo 4: the seat number a bot asks for at an enemy's vehicle to board it: botcore puts it on one of the
 # vehicle's boarding / hijack spots (native/shared.h HB_SEAT_BOARD, h4f.cpp f_board), not in a seat
 H4_BOARD_SEAT = 14
