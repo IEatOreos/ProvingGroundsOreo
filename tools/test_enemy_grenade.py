@@ -94,7 +94,7 @@ class DodgeTests(unittest.TestCase):
 
     def test_a_wall_behind_turns_the_escape(self):
         class WallWest(Flat):
-            def clearance(s, at, yaw, far=1.0):
+            def clearance(s, at, yaw, far=1.0, **_):    # (custom, Nov 28: Terrain's follow=True)
                 return 0.1 if math.cos(yaw) < -0.9 else 9.0              # shut straight west
         b, me, snap = scene(terrain=WallWest())
         snap.grenades = [nade(1, Vec(2.0, 0.0, 0.0))]

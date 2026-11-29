@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### A lift chosen is kept through a short fight, then taken with no new roll, 2026-11-28
+
+- **Why:** your Highlands report 20261128-194320, "they barely go up. Even though there is a gravity lift". Bots rode the two base lifts 13 times in 12 minutes, 11 of those defenders riding their own. Of the attackers' lift choices traced, in 11 of 13 a fight, retreat, hunt or boarding took over within about 0-5 s. That dropped the choice, and after the fight the 60% lift chance was rolled again (10 s before the next roll on that goal when it failed).
+- **Change (`brain/bot.py`, `Bot.lift_detour`):** a bot that has chosen a lift keeps the choice while it fights, falls back or hunts a man (`LIFT_KEEP_GOALS`), for up to `LIFT_KEEP_S` = 10 s. Its time to reach the take-off is stopped meanwhile. Back on its goal it walks to the lift again with no new roll. It is dropped after a longer fight, when the bot is more than 30 u from the take-off on its return (a respawn at home: the pick's own reach), or for any other goal (boarding, an item), as before. This applies to any bot that chose a lift, defenders too, not only attackers.
+- **Checks:** new `tools/test_lift_keep.py`, 6 tests:
+  - On its way it walks to the take-off.
+  - A 6 s fight keeps the choice and stops its clock, whether or not the fight's moves call the lift code. With the keep off, those two tests fail.
+  - A fight longer than 10 s, a respawn at home, and another goal each drop it.
+  - Full suite: 1,924 tests, with the same 2 `test_layout_lifts` Cage failures as before. Not tried in a game yet.
+
+### Bots walk up steep ramps instead of stepping round onto their sides, 2026-11-28
+
+- **Why:** your Highlands report 20261128-194320, "Bots get stuck on the ramp beside me on highlands", and "they always get stuck on the sides of them".
+  - Three of our runners spent about 20 s bumping at the foot of the spawn ramp beside you, at (-30.5, -24.8), with "wall ahead: stepping around" and up to 9 unstuck wiggles.
+  - Bot 14 stood at the foot of the enemy base's inner ramp, the way up to their flag, at (35.4, 15.9) at 563 s, was stepped aside and died there.
+  - Over the 12-minute match our flag was never taken and theirs 5 times, 4 by you. Bots near the enemy flag spent most of that time 3 u under it.
+- **Cause:** the step-around's wall check (`Terrain.clearance`) is a ray 0.4 u over the feet held at the foot's height, plus a waist ray that climbs at most 0.2 u per 0.25 u sample. Highlands' ramps rise about 0.55 u a unit, the spawn ramp's toe 0.3 u in its first 0.25 u, and the ramp's slope is marked as a face in the wall data up to a bin over its floor. Both rays hit the ramp itself 0.25 u ahead, so the bot "stepped around" it, onto its side. The Nov 26 stairs fix only lets a bot walk on when the nav's next point is nearer than the wall; on these ramps it is 0.5-2.4 u up the slope.
+- **Change (`brain/terrain.py`, `brain/bot.py`):** `Terrain.clearance(..., follow=True)` runs both rays over the floor carrying on from the last sample, climbing up to `FOLLOW_RISE` = 0.32 u a sample. A rail still counts where the floor does not rise. Only `Bot.redirect` (the step-around and its "objective in reach" check) and `Bot.blocked_way` ("wall ahead: the other way / round it") pass it. Every other use of `clearance` (sight, cover, the others) is unchanged.
+- **Checks:** new `tools/test_ramp_walls.py`, 5 tests on Highlands' map data:
+  - Both ramp feet still read as walls with the old check (the case), and both are clear following the floor.
+  - The ramp's side, crossed from beside the spawn ramp, is still a wall.
+  - The step-around leaves the nav's step up both ramps alone, and `blocked_way` finds nothing in the way. Run with the old check, those two tests fail.
+  - The Boneyard stairs tests (`test_stair_corner.py`) still pass.
+  - The stand-in terrains in `tools/test_enemy_grenade.py` and `tools/test_upstream_030_brain.py` now take (and ignore) the new option.
+  - Full suite: 1,912 tests, with the same 2 `test_layout_lifts` Cage failures as before. Not tried in a game yet.
+- **Seen, not changed:**
+  - Beside you, a recorded hop from the ground onto the side of the spawn ramp has its run-up by the parked Warthog where you stood, and the nav offers it there.
+  - The lifts: both bases' lifts have recorded rides, and bots rode them 13 times, 11 of those defenders riding their own lift. Of the attackers' lift choices traced, a fight, retreat, hunt or boarding took over within about 0-5 s in 11 of 13. That drops the choice, and afterwards the 60% lift chance is rolled again (10 s before the next roll on that goal if it fails). Two more circled at the inner ramp's foot (this fix).
+
+### A flag carrier walks where a person's little hop saves it nothing, and stops switching hops, 2026-11-28
+
+- **Why:** your Tempest report 20261128-193558, "carrier stuck with flag not running it". ReaperCarrier took the enemy flag at 367 s, ran it up the middle and then stood 24 s on the ledge south of mid, at about (-1, -10.5), until it was killed at 410 s. Nothing was in its way. Three people's hops off that ledge, each a drop of about half a unit and about a tie with walking down the step, kept taking turns as the nav's next step. A carrier walks back behind a hop's run-up to line up, so it went back and forth, and each new hop restarted its run-up clock, so the 4 s lineup limit and the run-up give-up never ended it. Bots without the flag passed through the spot 28 times that match, none for more than 5 s.
+- **Change 1 (`brain/terrain.py`, `Terrain.nav`):** a carrier (`safe=True`, used only by flag carriers) takes a person's jump only if it beats walking by `CARRIER_HOP_SAVE` = 2.5 cost units. Its lineup walks about 1.2 u back and forward again, which the jump's own saving leaves out. When it skips one, its next step comes from the walking costs. A hop with no walking way round, or one that saves more, is taken as before. Bots without the flag are unchanged.
+- **Change 2 (`brain/bot.py`, run-up in `Bot.move_to`):** a carrier switching between people's hops within 2 u of each other keeps one clock for them all (`hop_t0`), so it lines up for 4 s at most and goes from where it is after 9 s at most, the same limits one hop already had. Bots without the flag are unchanged.
+- **Checks:** new `tools/test_carrier_hops.py`, 5 tests on Tempest's map data:
+  - From each of the 10 spots where it stood in the trace, the carrier now walks, and walking on it reaches Mid.
+  - A bot without the flag still gets the hops.
+  - With the margin off, the hops come back.
+  - Fed the three hops in turn while standing still, the carrier goes after the limits ("run-up not reached: from here").
+  - An offline replay of the nav from the stuck spots matched the live game's flipping before the change.
+  - Full suite: 1,907 tests, with the same 2 `test_layout_lifts` Cage failures as before. Not tried in a game yet.
+- **Seen, not changed:** for 2 s at 384 s the carrier tried to ride a Warthog driving past. Tempest has 1,709 recorded people's jumps, some from that match.
+
 ### A flag carrier goes straight home: no side zone, and none it is already past, 2026-11-28
 
 The owner's F9 report on Tempest (multi-flag CTF, variant `v1c6d1b1d`, report 20261128-174410): "Bot had their fglag in our base, decided to run it back to middle". Then, after the diagnosis: "Both fixes".

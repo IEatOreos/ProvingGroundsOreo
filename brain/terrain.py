@@ -28,6 +28,7 @@ LIP_R = 3.0           # u: from the eye, a wall's top step's upper half is round
 PIECE_TOP_EPS = 0.03  # u: a line this far over a placed piece's real wall top passes it (_ray; its faces' samples stop
                       # just short of their edges)
 WAIST = 0.30     # a handrail's height over the feet (the waist ray of clearance; drops through a rail: _build_nav)
+FOLLOW_RISE = 0.32   # (custom, Nov 28) u: clearance(follow=True) climbs this much floor a sample (a ramp's toe: 0.3)
 RAIL_COST = 25.0  # a drop over a handrail: taken only when nothing else gets there (forbidding it cut off floors)
 LID_COST = 400.0  # a drop into a column whose floor goes on at the ledge's height (_build_nav): beyond any detour
 LIFT_R = 1.0      # u: a gravity lift's column round its base marker: no drop lands in it (_build_nav) ...
@@ -624,14 +625,37 @@ class Terrain:
         s._build_nav()
         s._fields = FieldCache()     # (custom, Nov 23: its clear() counts the nav's weight changes, tools/field_pool.py)
 
-    def clearance(s, p, yaw, far=3.0, height=CHEST, waist=True):
+    def clearance(s, p, yaw, far=3.0, height=CHEST, waist=True, follow=False):
         """How far a body can go from p along yaw (flat) before a wall at `height` over its feet: a bot's 'crosshair
         distance'. Walls are the level's and the placed objects' (add_blocks). far when nothing is in the way.
-        waist=False: that height only (a wall at eye height is one no jump clears)."""
+        waist=False: that height only (a wall at eye height is one no jump clears). follow=True (custom, Nov 28): the
+        chest ray rides the floor it walks onto, as the waist ray does (a bot's own steps: Bot.redirect, blocked_way)."""
         n = max(2, int(far / (s.cell * 0.8)))
         t = np.linspace(0.0, far, n)[1:]
         xs, ys = p.x + math.cos(yaw) * t, p.y + math.sin(yaw) * t
         j, i = s._ij(xs, ys)
+        if follow:
+            # (custom, Nov 28) both rays over the floor carrying on from the last sample, up to FOLLOW_RISE a sample: a
+            # ramp's slope and its toe are faces in the wall data up to a bin over its floor, and held at the foot's
+            # height (the chest ray) or climbing 0.2 u a sample at most (the waist ray, below) both rays hit the ramp
+            # itself 0.25 u ahead. The owner's Highlands report 20261128-194320, "Bots get stuck on the ramp beside
+            # me": the spawn ramp's toe rises 0.3 u in its first 0.25 u, the bases' inner ramps about 0.55 u a unit;
+            # bots were stepped round onto their sides, and at the foot of the ramp up to the flag
+            hs, rose, h = np.empty(len(t)), np.zeros(len(t), dtype=bool), p.z
+            for k in range(len(t)):
+                col = s.floors[:, j[k], i[k]]
+                with np.errstate(invalid="ignore"):
+                    on = col[(col >= h - 0.6) & (col <= h + FOLLOW_RISE)]
+                up = on[on > h + 0.05]
+                rose[k] = up.size > 0
+                if on.size:
+                    h = float(up.max()) if up.size else float(on[np.argmin(np.abs(on - h))])
+                hs[k] = h
+            hit = s._wall_bit(s.walls[j, i], hs + height)
+            if waist:
+                hit |= s._wall_bit(s.walls[j, i], hs + WAIST) & ~rose    # (a rail, not the riser of a step it climbs)
+            k = int(np.argmax(hit)) if hit.any() else -1
+            return float(t[k]) if k >= 0 else far
         hit = s._wall_bit(s.walls[j, i], np.full(len(t), p.z + height))
         # and at the waist: a handrail under the chest ray (the player: bots ran straight into waist-high rails), unless
         # a floor there is a step or a ramp it walks onto (a stair's riser has wall bits at that height too) The waist
@@ -2522,6 +2546,9 @@ class Terrain:
         return bool(np.isfinite(s._field(b, jump, human)[l, j, i]))
 
     RISKY_DROP = 8.0     # a person's jump down more than this is costed like a wall for a carrier (safe=True)
+    # (custom, Nov 28) a carrier (safe=True) takes a person's jump only if it beats walking by this: its lineup walks
+    # 1.2 u back past the run-up and forward again (Bot.lineup_point), about 2.4 u the jump's own saving leaves out
+    CARRIER_HOP_SAVE = 2.5
 
     def _risky(s, graph, tele=False):
         """Data positions in a transposed graph of people's jumps that drop more than RISKY_DROP. tele: every edge onto
@@ -3140,11 +3167,23 @@ class Terrain:
             def way_in(src, dst, w):
                 return (np.isfinite(cost[dst]) and cost[dst] + w <= cost[src] + 1e-3
                         and cost[src] <= cost[l, j, i] + 0.5)
+            walk, skipped = None, False
             for src, dst, k, w in s.hjumps:
                 to = k["take_off"]
                 if safe and to[2] - k["land"][2] > s.RISKY_DROP and cost[l, j, i] < s.BARRIER_COST:
                     continue      # a carrier with another way down does not take a big drop
                 if math.hypot(to[0] - a.x, to[1] - a.y) < 1.6 and abs(to[2] - a.z) < 0.8 and way_in(src, dst, w):
+                    if safe:
+                        # (custom, Nov 28) a carrier walks where a person's hop saves it little: it lines up behind
+                        # each hop's run-up (Bot.lineup_point), and three half-unit hops off the ledge south of
+                        # Tempest's mid, each a tie with walking down the step, sent it back and forth for 24 s
+                        # until it died (the owner's report 20261128-193558, "carrier stuck with flag not running it")
+                        if walk is None:
+                            walk = s.field_from(a, b, False, False, False, no_tele=no_tele, hazards=hazards)
+                        if (np.isfinite(walk[src]) and np.isfinite(walk[dst])
+                                and walk[src] - w - walk[dst] < s.CARRIER_HOP_SAVE):
+                            skipped = True
+                            continue
                     run = k.get("runup") or (math.nan, math.nan)
                     return JumpVec(k["land"][0], k["land"][1], k["land"][2], to[0], to[1], run[0], run[1])
             for src, dst, path, w in getattr(s, "hroutes", ()):
@@ -3154,6 +3193,8 @@ class Terrain:
                 if math.hypot(p0[0] - a.x, p0[1] - a.y) < 1.6 and abs(p0[2] - a.z) < 0.8 and way_in(src, dst, w):
                     end = path[-1]
                     return RouteVec(end[0], end[1], end[2], path)
+            if skipped and np.isfinite(walk[l, j, i]):
+                cost = walk       # (its next step by the walking costs: the hop's field may lead only into the hop)
         if jump and hasattr(s, "jumps") and np.isfinite(cost[l, j, i]):
             # a jump from here or one cell away that saves real distance: take it
             near = [(l, j, i)] + [(ll, j + dj, i + di) for dj in (-1, 0, 1) for di in (-1, 0, 1)

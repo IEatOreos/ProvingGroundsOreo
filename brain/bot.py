@@ -200,6 +200,7 @@ LIFT_DEAD_S, LIFT_DEAD_BAN = 3.0, 300.0
 # most LIFT_DETOUR (or LIFT_DETOUR_SHARE of the trip, the less) more than the nav's and the ride lands it nearer
 LIFT_P, LIFT_UP, LIFT_GOAL_R, LIFT_ROLL_S = 0.6, 1.5, 3.0, 10.0
 LIFT_REACH, LIFT_DETOUR, LIFT_DETOUR_SHARE, LIFT_MIN_TRIP = 30.0, 15.0, 0.75, 6.0
+LIFT_KEEP_S, LIFT_KEEP_GOALS = 10.0, ("fight", "retreat", "hunt")   # (custom, Nov 28) a lift chosen, kept through these
 PRESS_ITEM, PRESS_ITEM_R = 0.5, 1.5   # an Invasion core runner's gun on its way more than this off: scaled (keep_role)
 NADE_TEAM_R, NADE_LOOK = 4.0, 1.0   # u, s: no grenade with a teammate this near where it goes, now or this soon (nade_clear)
 CALLED_WAIT_R = 15.0         # a driver waits (8 s at most) for a teammate called aboard while he is this near (crew_coming)
@@ -10352,7 +10353,9 @@ class Bot:
             from .maps import terrain
             T = s._terrain = terrain(s.map)
         walk = act.yaw + math.atan2(act.strafe, act.forward)        # (strafe +1 = left)
-        ahead = T.clearance(s.feet(me), walk, 1.5)
+        # (custom, Nov 28) follow=True here and below: up a ramp the chest ray rides the ramp, not the foot's height
+        # (Highlands: the ramps read as a wall 0.25 u ahead, bots stepped onto their sides; Terrain.clearance)
+        ahead = T.clearance(s.feet(me), walk, 1.5, follow=True)
         if ahead >= s.REDIRECT_D:
             return
         # (upstream 0.3.0, build 20261114-0323) the objective or gun within OBJ_REACH and nothing between: straight onto
@@ -10363,7 +10366,7 @@ class Bot:
         if isinstance(g, Vec) and abs(g.z - me.pos.z) < 1.0:
             dg = math.hypot(g.x - me.pos.x, g.y - me.pos.y)
             to_g = math.atan2(g.y - me.pos.y, g.x - me.pos.x)
-            if 0.2 < dg < s.OBJ_REACH and T.clearance(s.feet(me), to_g, 1.5) >= min(dg, 1.5) - 0.1:
+            if 0.2 < dg < s.OBJ_REACH and T.clearance(s.feet(me), to_g, 1.5, follow=True) >= min(dg, 1.5) - 0.1:
                 rel = to_g - act.yaw
                 act.forward, act.strafe = math.cos(rel), math.sin(rel)
                 s.note("objective in reach: straight at it")
@@ -10380,7 +10383,7 @@ class Bot:
                 and math.hypot(wp.x - me.pos.x, wp.y - me.pos.y) < ahead + 0.2):
             return
         for off in (0.52, -0.52, 1.05, -1.05):
-            if T.clearance(s.feet(me), walk + off, 1.5) >= 1.2:
+            if T.clearance(s.feet(me), walk + off, 1.5, follow=True) >= 1.2:
                 rel = walk + off - act.yaw
                 act.forward, act.strafe = math.cos(rel), math.sin(rel)
                 s.note("wall ahead: stepping around")
@@ -10392,7 +10395,7 @@ class Bot:
         build 20261112-1632) Not a Halo 3 Elephant: its middle is beside its own bay and deck, where the flags are (way_in
         and round_hull walk its hull). His live Sandtrap 20261112-135123: a bot on the deck 1 u from the capture was
         turned "round" the Elephant it stood on, off the deck, three times in 26 s."""
-        if T.clearance(s.feet(me), yaw, 1.0) < s.REDIRECT_D:
+        if T.clearance(s.feet(me), yaw, 1.0, follow=True) < s.REDIRECT_D:    # (custom, Nov 28: up ramps, redirect)
             return "wall"
         c, sn = math.cos(yaw), math.sin(yaw)
         for v in getattr(snap, "vehicles", ()) or ():
@@ -12541,6 +12544,28 @@ class Bot:
         via = getattr(s, "via_lift", None)
         if via is not None:
             take, base, land, goal, until, air = via
+            # (custom, Nov 28) a lift chosen is kept through a short fight (LIFT_KEEP_S: fighting, falling back,
+            # hunting a man), its clock stopped meanwhile, and taken again after it with no new roll. The owner's
+            # Highlands report 20261128-194320, "they barely go up. Even though there is a gravity lift": in 11 of 13
+            # attackers' lift trips traced a fight, retreat, hunt or boarding came within about 5 s, the choice was
+            # dropped, and after it the 60% roll came again (10 s to the next one on that goal when it failed)
+            off = (point - goal).flat() > LIFT_GOAL_R or abs(point.z - goal.z) > 2.0
+            away = getattr(s, "via_lift_away", None)
+            if off and s.goal[0] in LIFT_KEEP_GOALS:
+                if away is None:
+                    s.via_lift_away = now
+                elif now - away > LIFT_KEEP_S:
+                    s.via_lift = s.via_lift_away = None
+                return None                          # (for now, the nav's way to where the fight takes it)
+            gap = now - (away if away is not None else getattr(s, "via_lift_seen", now))
+            if not off and gap > 0.5:                # back from it (a fight's moves may not walk here at all)
+                if gap > LIFT_KEEP_S or (me.pos - take).flat() > LIFT_REACH:
+                    via, s.via_lift = None, None     # (too long, or far off now: a respawn at home)
+                else:
+                    until += gap
+                    s.via_lift = via = (take, base, land, goal, until, air)
+            s.via_lift_away, s.via_lift_seen = None, now
+        if via is not None:
             if now > until or (point - goal).flat() > LIFT_GOAL_R or abs(point.z - goal.z) > 2.0:
                 s.via_lift = None                    # (too slow, or the goal moved on: the nav's way)
             elif (me.pos - take).flat() < 0.9 and abs(me.pos.z - take.z) < 1.0:
@@ -13457,8 +13482,17 @@ class Bot:
                 key = (round(nxt.sx, 2), round(nxt.sy, 2))
                 now = getattr(s, "now", 0.0)
                 if getattr(s, "runup_key", None) != key:
+                    old = getattr(s, "runup_key", None)
+                    # (custom, Nov 28) a carrier switching between people's hops a step apart keeps one clock for them
+                    # all (hop_t0), so its lineup's 4 s and the run-up's give-up still end it, 9 s at most as for one
+                    # hop: three hops off Tempest's mid ledge, each switch a new clock, lined it up back and forth
+                    # for 24 s until it died (the owner's report 20261128-193558)
+                    nearby = (me.has_flag and old is not None and math.hypot(old[0] - key[0], old[1] - key[1]) < 2.0
+                              and now - getattr(s, "runup_t", -9.0) < 2.0)
                     s.runup_key, s.runup_done, s.runup_t0 = key, False, now
-                    s.lineup = s.lineup_point(me, nxt) if me.has_flag else None
+                    if not nearby:
+                        s.hop_t0 = now
+                    s.lineup = s.lineup_point(me, nxt) if me.has_flag and now - s.hop_t0 <= 4.0 else None
                 run = Vec(nxt.rx, nxt.ry, me.pos.z)
                 lane = Vec(nxt.sx - nxt.rx, nxt.sy - nxt.ry, 0.0)
                 rel = me.pos - run
@@ -13469,10 +13503,11 @@ class Bot:
                     # its momentum on the jump (live Spire: VaporRaven came at the player's drop onto the heat vent from
                     # the side, lost its footing 0.6 s on the bump by the run-up, circled 1.65 s, passed its take-off
                     # 0.68 u off, slid off the rim; the core fell where no bot reached it). 4 s at it: as before
-                    if (me.pos - s.lineup).flat() < 0.35 or (along < -0.25 and side < 0.25) or now - s.runup_t0 > 4.0:
+                    lined = getattr(s, "hop_t0", s.runup_t0)       # (custom, Nov 28: the carrier's clock for its hops)
+                    if (me.pos - s.lineup).flat() < 0.35 or (along < -0.25 and side < 0.25) or now - lined > 4.0:
                         s.lineup, s.runup_t0 = None, now
                     else:
-                        far = now - s.runup_t0 > 3.0 and (me.pos - s.lineup).flat() > 0.5
+                        far = now - lined > 3.0 and (me.pos - s.lineup).flat() > 0.5
                         s.steer(me, nav(me.pos, s.lineup) if far else s.lineup, act, True, arrive=0.02)
                         s.nav_cmd, s.runup_t = (act.forward, act.strafe), getattr(s, "now", 0.0)
                         return
@@ -13483,7 +13518,9 @@ class Bot:
                     # phase 3, attackers going back 2.8 u to the person's run-up on the narrow walkway to the drop at
                     # (265.67, 89.63), giving way to each other, 5.5 s a pass, 1,250+ rows a match there; replay_think)
                     s.runup_done = True              # (a carrier: passing it within 0.35 u, not circling back to it)
-                if not s.runup_done and now - s.runup_t0 > s.RUNUP_GIVE_UP and (me.pos - start).flat() < 2.5:
+                late = now - s.runup_t0 > s.RUNUP_GIVE_UP or (
+                    me.has_flag and now - getattr(s, "hop_t0", now) > s.RUNUP_GIVE_UP + 4.0)   # (custom, Nov 28)
+                if not s.runup_done and late and (me.pos - start).flat() < 2.5:
                     # not at the run-up in RUNUP_GIVE_UP s, the take-off this near on its level: from here (live
                     # Boneyard 20261105-033712 / 035632, the drop to the core: 3-6 attackers at a time bunched on the
                     # way to the person's run-up 2.8 u behind the take-off, queued on each other, 17,000-24,000 rows of

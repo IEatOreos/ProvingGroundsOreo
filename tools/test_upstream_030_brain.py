@@ -82,7 +82,7 @@ class HeadwayTests(unittest.TestCase):
 class _Wall:
     """A wall right along yaw 1.0 (the way the bot walks), room everywhere else."""
 
-    def clearance(self, pos, yaw, r):
+    def clearance(self, pos, yaw, r, **_):             # (custom, Nov 28: Terrain's follow=True)
         return 0.3 if abs(yaw - 1.0) < 0.2 else 3.0
 
 
