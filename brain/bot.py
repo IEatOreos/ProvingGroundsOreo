@@ -3382,6 +3382,8 @@ class Bot:
     def space_anchor(s, snap):
         """The team's Slayer anchor on its post (director.slayer_slots): it keeps its post, it takes no space."""
         p = s.order.point
+        if s.order.role == "mid" and p is not None and profiles.kd_warrior(s.p):
+            return True             # (custom, Nov 29) a KD Warrior keeps its hot spot (director.kd_orders)
         return (snap.mode == "slayer" and s.order.role == "mid" and p is not None
                 and any(dist(p, q) < 1.0 for q in (s.map or {}).get("positions") or ()))
 
@@ -5995,6 +5997,16 @@ class Bot:
                 s.drive_to = far or s.patrol_point(me)
                 s.vehicle_until = max(getattr(s, "vehicle_until", 0.0), now + 4.0)
                 return ("vehicle", pick["handle"])
+        # (custom, Nov 29, the owner: a KD Warrior "go for the scorpion") a free Scorpion within WHEEL_SEEK_R, its sniper
+        # run first (fetch)
+        if (profiles.kd_warrior(s.p) and me.vehicle in (None, -1) and not me.has_flag and not close_fight and not urgent
+                and not infected and not ff_mate and snap.mode != "race" and getattr(s, "fetch", None) is None
+                and now >= getattr(s, "vehicle_retry_at", 0.0)):
+            pick = s.kd_pick(now, me, snap)
+            if pick is not None:
+                s.drive_to = far or s.patrol_point(me)
+                s.vehicle_until = max(getattr(s, "vehicle_until", 0.0), now + 4.0)
+                return ("vehicle", pick["handle"])
         if (far and trip > VEHICLE_TRIP and not me.has_flag and best[0] not in ("fight", "patrol") and not urgent and not infected
                 and not ff_mate and now >= getattr(s, "vehicle_retry_at", 0.0)):
             # any vehicle the table knows (brain/vehicles.py), by its value, nearness and the trip's length
@@ -6013,6 +6025,8 @@ class Bot:
     def may_drive(s, v, snap):
         """This bot may take vehicle v's wheel: not a Demon at a Warthog's or a Mongoose's (vehicles.DEMON_NO_DRIVE: it rides
         their guns and seats; the owner's ask Nov 7). Race laps excepted: every racer drives."""
+        if profiles.kd_warrior(s.p) and getattr(snap, "mode", None) != "race":
+            return profiles.kd_vehicle_ok(vehicles.kind_of(v["kind"]), "driver")   # (custom, Nov 29: the Scorpion's)
         return (getattr(snap, "mode", None) == "race" or not profiles.demon_rules(s.p)
                 or not (vehicles.demon_no_drive(v["kind"]) or s.ghost_spent(v)))
 
@@ -6020,6 +6034,8 @@ class Bot:
         """(custom, Nov 24, the owner) This bot may take seat ("gunner"/"ride", "passenger"/"board") in vehicle v: a
         Demon, Noble or Mythic only a Warthog's or a Gauss Warthog's gun among the Warthogs and Mongooses, and their
         passenger seats only with the objective in hand (vehicles.demon_seat_ok). The other tiers every seat."""
+        if profiles.kd_warrior(s.p):        # (custom, Nov 29) a KD Warrior: the Gauss Warthog's gun only (KD_SEATS)
+            return profiles.kd_vehicle_ok(vehicles.kind_of(v["kind"]), seat)
         return not profiles.demon_rules(s.p) or vehicles.demon_seat_ok(v["kind"], seat, carrying)
 
     def wheel_yield(s, v):
@@ -6049,6 +6065,19 @@ class Bot:
                     else 2 if sp["move"] == "air" else 1)
             if best is None or (rank, d) < best[0]:
                 best = ((rank, d), v)
+        return best[1] if best else None
+
+    def kd_pick(s, now, me, snap):
+        """(custom, Nov 29) A KD Warrior's Scorpion (profiles.KD_SEATS): the nearest empty one within WHEEL_SEEK_R it may
+        drive, none it gave up on. None: nothing to take."""
+        best = None
+        for v in snap.vehicles:
+            if (vehicles.kind_of(v["kind"]) != "scorpion" or v.get("occupied") or not vehicles.usable(v, now, s.duds())
+                    or s.veh_banned(v, now) or not s.may_drive(v, snap)):
+                continue
+            d = dist(me.pos, Vec(*v["pos"]))
+            if d <= WHEEL_SEEK_R and (best is None or d < best[0]):
+                best = (d, v)
         return best[1] if best else None
 
     @staticmethod
@@ -9825,6 +9854,8 @@ class Bot:
         o = s.order
         if snap.mode == "slayer" and o.role == "mid" and o.point is not None and profiles.high_ground(s.p):
             return o.point
+        if o.role == "mid" and o.point is not None and profiles.kd_warrior(s.p):
+            return o.point          # (custom, Nov 29) a KD Warrior's hot spot, every mode (director.kd_orders)
         return None
 
     VEH_BAN_MOVED = 4.0    # u: (custom) a vehicle given up on (vehicle_stalled) is no longer banned once moved this far

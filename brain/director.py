@@ -125,6 +125,15 @@ BIG_TEAM, BIG_DEAD_SHARE = 8, 0.625
 # kept while within SQUAD_KEEP_R. His 8v8 CTF games (Nov 25-26: 0-1, 1-0, 0-0): half of each team runners, none of the
 # walks into their base with 3 or more together, 77-94% of the deaths there with one teammate near at most
 SQUAD_SIZE, SQUAD_JOIN_R, SQUAD_KEEP_R = 3, 25.0, 40.0
+# (custom, Nov 29, the owner) Packhunter (profiles.PACKHUNTER, Director.pack_groups): "Have it do a call off spawn, and make
+# it radious based", "3 cap yes": a leader within PACK_R, the leader and PACK_FOLLOW followers at most, kept within
+# SQUAD_KEEP_R. KD Warrior (Director.kd_orders): "They will only escort at max" (a carrier of ours within KD_ESCORT_R);
+# "We can try that": dead within KD_DIED_R of its hot spot, the next life another one
+PACK_R = 25.0
+PACK_FOLLOW = SQUAD_SIZE - 1
+KD_ESCORT_R = 20.0
+KD_DIED_R = 8.0
+KD_APART = 5.0           # u: two KD Warriors of ours never hold one spot
 
 
 def defense_down(them):
@@ -510,8 +519,8 @@ class Director:
         for b in s.bots.values():
             p = snap.player(b.id)
             if (p is not None and p.alive and not p.has_flag and p.vehicle in (None, -1) and b.p.teamwork > 0
-                    and b.order.role not in ("ride", "board", "drive")):
-                out.append(b)
+                    and b.order.role not in ("ride", "board", "drive") and not profiles.kd_warrior(b.p)):
+                out.append(b)          # (custom, Nov 29: never a KD Warrior: it plays for itself, kd_orders)
         return out
 
     def blitz_tick(s, now, snap):
@@ -834,7 +843,10 @@ class Director:
         dropped once it is gone from there or the time is up."""
         power = {it["name"] for it in s.map.get("items", []) if it["kind"] == "weapon" and it["value"] >= 0.8}
         power |= set(s.map.get("ordnance_power", ()))   # (custom: Halo 4's random drops, maps.ordnance_power)
-        lying = [(n, q) for n, q in (snap.ground_weapons or ()) if n in power]
+        # (custom, Nov 29) a KD Warrior's sniper ("try to obtain a sniper before heading to their spot"): it goes first,
+        # and the Focus Rifle is a run for it alone (profiles.KD_GUNS)
+        kd_only = (set(profiles.KD_GUNS) - power) if any(profiles.kd_warrior(b.p) for b in s.bots.values()) else set()
+        lying = [(n, q) for n, q in (snap.ground_weapons or ()) if n in power or n in kd_only]
         # ... and its spawn when the team's timer has it coming back within POWER_EARLY s. Only a known timer: item_up 0
         # is "never seen taken", not "up" (it sent the bot whose sniper had just been taken straight back to its spawn,
         # tools/test_invasion_pileon.py 9); a gun lying on its spawn is a loose gun above
@@ -874,6 +886,8 @@ class Director:
                     continue
                 if b.pressing(p, snap) and not s.press_fetch_ok(p, q, snap):
                     continue
+                if n in kd_only and not profiles.kd_warrior(b.p):
+                    continue
                 fixed_high = profiles.fixed_high(b.p)
                 radius = LEGENDARY_POWER_RUN_R if fixed_high else POWER_RUN_R
                 distance = dist(p.pos, q)
@@ -882,7 +896,9 @@ class Director:
                         continue        # (custom) no run at a gun it has no way to: it stood under it
                     near.append((distance, b, fixed_high))
             if near:
-                distance, fetcher, fixed_high = min(near, key=lambda x: (profiles.resource_priority(x[1].p), x[0]))
+                distance, fetcher, fixed_high = min(near, key=lambda x: (
+                    0 if n in profiles.KD_GUNS and profiles.kd_warrior(x[1].p) else 1,
+                    profiles.resource_priority(x[1].p), x[0]))
                 if fixed_high and spawn is None:
                     # Use the pickup ETA's nominal walking speed plus a travel margin.
                     # Farther calls must not expire after 25 s before the bot can arrive.
@@ -966,6 +982,9 @@ class Director:
             free.remove(vb)
             s.roles[vb.id] = "free"
             vb.set_order(Order("free"))
+        # (custom, Nov 29) Packhunters with a leader and KD Warriors: their own orders, out of the team's slots
+        for b in s.pack_groups(now, snap, free) + s.kd_orders(now, snap, free):
+            free.remove(b)
         used = []
         runner = None             # the bot that took the first runner slot: no-carrier escorts go with it
         runners, escorts = [], 0
@@ -1072,7 +1091,8 @@ class Director:
         people = [p.id for p in mine.values() if p.id not in s.bots and not p.is_bot and ours_at is not None
                   and their_at is not None and dist(p.pos, their_at) < dist(p.pos, ours_at)]
         leads = people + [b.id for b in sorted(runners, key=lambda b: b.id) if profiles.fixed_high(b.p)]
-        old, squads, taken = getattr(s, "squads", {}) or {}, {}, set()
+        old, squads, taken = getattr(s, "squads", {}) or {}, {}, set(getattr(s, "packs", {}) or {})
+        packed = list((getattr(s, "packs", {}) or {}).values())     # (custom, Nov 29: a Packhunter's group counts)
         for lid in leads:
             if lid in taken:
                 continue
@@ -1081,7 +1101,7 @@ class Director:
                     and s.roles.get(m) in ("runner", "escort") and dist(mine[m].pos, lp) < SQUAD_KEEP_R]
             more = sorted((b.id for b in runners if b.id not in taken and b.id != lid and b.id not in keep
                            and dist(mine[b.id].pos, lp) < SQUAD_JOIN_R), key=lambda k: dist(mine[k].pos, lp))
-            members = (keep + more)[:SQUAD_SIZE - 1]
+            members = (keep + more)[:max(0, SQUAD_SIZE - 1 - packed.count(lid))]
             if not members:
                 continue
             taken.update(members + [lid])
@@ -1097,6 +1117,117 @@ class Director:
             if b.id not in squads:
                 b.squad = []
         s.squads = squads
+
+    def pack_groups(s, now, snap, free):
+        """(custom, Nov 29) Packhunters (profiles.packhunter): at each spawn the call for a leader (the "pack" event),
+        then every role pass while it has none: the nearest within PACK_R of ours, on foot, of the owner (pack_leader,
+        else any person on the team) and our Mythics, Demons and Nobles that are no KD Warrior and follow nobody, each
+        with PACK_FOLLOW followers at most; it goes with him as an escort (Order.target: Bot.lead, live_point), kept
+        while both live and within SQUAD_KEEP_R. A follower never leads, so two never follow each other. Not in free for
+        all, nor Firefight (every teammate goes with the person there). The carrier, a VIP, one on a seat: their own job.
+        Returns the bots it gave a leader (assign_roles takes them out of the team's slots)."""
+        if (getattr(s, "ffa", False) and getattr(snap, "infected", -1) == -1) or snap.mode == "firefight":
+            s.packs = {}
+            return []
+        mine = {p.id: p for p in snap.players if p.team == s.team and p.alive}
+        foot = lambda i: i in mine and mine[i].vehicle in (None, -1)
+        name = (getattr(s, "pack_leader", "") or "").lower()
+        people = [p.id for p in mine.values() if p.id not in s.bots and not p.is_bot and foot(p.id)
+                  and (not name or p.name.lower() == name)]
+        tops = [b.id for b in s.bots.values() if foot(b.id) and profiles.squad_tier(b.p) and not profiles.kd_warrior(b.p)]
+
+        def able(b):
+            p = mine.get(b.id)
+            return (profiles.packhunter(b.p) and p is not None and foot(b.id) and not p.has_flag
+                    and b.id not in snap.vips and b.order.role not in ("drive", "ride", "board"))
+
+        pack = sorted((b for b in free if able(b)), key=lambda b: b.id)
+        old, packs, count = getattr(s, "packs", {}) or {}, {}, {}
+        leads = set()
+        for b in pack:                                  # last pass's groups first, while both live and stay close
+            lid = old.get(b.id)
+            if (lid is not None and lid in people + tops and lid not in packs and b.id not in leads
+                    and count.get(lid, 0) < PACK_FOLLOW and dist(mine[b.id].pos, mine[lid].pos) < SQUAD_KEEP_R):
+                packs[b.id] = lid
+                count[lid] = count.get(lid, 0) + 1
+                leads.add(lid)
+        spawned = [b for b in pack if b.id not in packs and b.id not in getattr(s, "pack_was", set())]
+        for b in pack:                                  # the rest call for one: the nearest in range
+            if b.id in packs or b.id in leads:
+                continue
+            here = mine[b.id].pos
+            near = [(dist(here, mine[l].pos), l) for l in people + tops if l != b.id and l not in packs
+                    and count.get(l, 0) < PACK_FOLLOW and dist(here, mine[l].pos) < PACK_R]
+            if not near:
+                if b in spawned:
+                    s.event(now, "pack", f"{mine[b.id].name}: nobody to run with")
+                continue
+            lid = min(near)[1]
+            packs[b.id] = lid
+            count[lid] = count.get(lid, 0) + 1
+            leads.add(lid)
+            s.event(now, "pack", f"{mine[b.id].name}: with {mine[lid].name}")
+        s.pack_was = set(mine)
+        s.packs = packs
+        out = []
+        for b in pack:
+            lid = packs.get(b.id)
+            if lid is None:
+                continue
+            s.roles[b.id] = "escort"
+            b.set_order(Order("escort", mine[lid].pos, target=lid), sure=True)
+            out.append(b)
+        return out
+
+    def kd_orders(s, now, snap, free):
+        """(custom, Nov 29) KD Warriors (profiles.kd_warrior): each holds a hot spot of the map (positions: the scored
+        power positions and the owner's LiDAR Edit spots) as a post (Order "mid": Bot.slayer_post, fights from there), the
+        nearest one no other KD Warrior of ours holds; dead within KD_DIED_R of it, the next life another one. A carrier
+        of ours within KD_ESCORT_R: his escort ("They will only escort at max"); never a runner, defender, blitz or
+        backup. Its sniper first (power_runs), its seats (Bot.may_drive, seat_ok). Returns the bots it gave orders."""
+        mine = {p.id: p for p in snap.players if p.team == s.team and p.alive}
+        spots_of = s.__dict__.setdefault("kd_spots", {})
+        last = s.__dict__.setdefault("kd_last", {})
+        fell_at = s.__dict__.setdefault("kd_fell", {})
+        left_at = s.__dict__.setdefault("kd_left", {})
+        for bid in [k for k in last if k not in mine]:          # dead: where it fell, for its next life
+            fell_at[bid] = last.pop(bid)
+        for b in s.bots.values():                               # (a seat's too: where it is now)
+            if profiles.kd_warrior(b.p) and b.id in mine:
+                last[b.id] = mine[b.id].pos
+        kds = [b for b in free if profiles.kd_warrior(b.p) and b.id in mine and mine[b.id].vehicle in (None, -1)
+               and not mine[b.id].has_flag and b.id not in snap.vips]
+        if not kds:
+            return []
+        pts = list(s.positions())
+        holder = next((p for p in mine.values() if p.has_flag), None)
+        out = []
+        for b in kds:
+            here = mine[b.id].pos
+            fell = fell_at.pop(b.id, None)
+            spot = spots_of.get(b.id)
+            if spot is not None and fell is not None and dist(fell, spot) < KD_DIED_R:
+                s.event(now, "kd", f"{mine[b.id].name}: died at its spot, another one")
+                left_at[b.id] = spot
+                spot = None
+            others = [q for k, q in spots_of.items() if k != b.id and k in mine and q is not None]
+            if spot is None or any(dist(spot, q) < KD_APART for q in others):
+                left = left_at.get(b.id)
+                cands = [q for q in pts if not any(dist(q, o) < KD_APART for o in others)
+                         and (left is None or dist(q, left) >= KD_DIED_R)] or pts
+                spot = min(cands, key=lambda q: dist(q, here)) if cands else None
+                spots_of[b.id] = spot
+            if holder is not None and holder.id != b.id and dist(here, holder.pos) < KD_ESCORT_R:
+                s.roles[b.id] = "escort"
+                b.set_order(Order("escort", holder.pos, target=holder.id), sure=True)
+            elif spot is not None:
+                s.roles[b.id] = "mid"
+                b.set_order(Order("mid", spot), sure=True)
+            else:
+                s.roles[b.id] = "free"
+                b.set_order(Order("free"), sure=True)
+            out.append(b)
+        return out
 
     def hh_bankers(s, now, snap, free):
         """(custom, Nov 12) Headhunter: [(bot, drop point)] the bots of free carrying skulls enough to bank them now
@@ -1127,10 +1258,13 @@ class Director:
         20261108-024522: its two Demons within 8 u of each other 18% of the match, median 17.6 u apart)."""
         ids = {b.id: b for b in alive}
         kept = [(a, m) for a, m in getattr(s, "pairs", ()) if a in ids and m in ids
-                and profiles.demon_rules(ids[a].p) and profiles.fixed_high(ids[m].p)]
+                and profiles.demon_rules(ids[a].p) and profiles.fixed_high(ids[m].p)
+                and not ids[a].p.squad_style and not ids[m].p.squad_style]
         used = {k for pair in kept for k in pair}
         free = lambda b: b.id not in used
-        demons = sorted((b for b in alive if profiles.demon_rules(b.p) and free(b)), key=lambda b: b.id)
+        # (custom, Nov 29) not a Packhunter or a KD Warrior: its own group or its own play (pack_groups, kd_orders)
+        demons = sorted((b for b in alive if profiles.demon_rules(b.p) and free(b) and not b.p.squad_style),
+                        key=lambda b: b.id)
         legends = sorted((b for b in alive if profiles.fixed_high(b.p) and not profiles.demon_rules(b.p) and free(b)),
                          key=lambda b: b.id)
         while demons:
@@ -1190,6 +1324,8 @@ class Director:
             # (custom, Nov 10) not a Slayer post held on high by Legendary / Blind / Scaling / Demon (Bot.slayer_post)
             if snap.mode == "slayer" and order.role == "mid" and profiles.high_ground(bot.p):
                 return False
+            if profiles.kd_warrior(bot.p):
+                return False    # (custom, Nov 29) a KD Warrior holds its hot spot (kd_orders)
             return (s.roles.get(bot.id) in roles and order.role in roles and bot.id not in snap.vips
                     and p.vehicle in (None, -1) and not p.has_flag and getattr(bot, "fetch", None) is None
                     and (snap.mode == "slayer" or order.point is None or dist(order.point, point) <= 25.0)
@@ -1261,7 +1397,8 @@ class Director:
         carrying = any(p.team == s.team and p.alive and p.has_flag for p in snap.players)
         said = s.__dict__.setdefault("backup_said", {})
         free = [b for b in alive if s.roles.get(b.id) in (("mid", "free") if carrying else ("mid", "free", "escort"))
-                and snap.player(b.id) is not None and snap.player(b.id).vehicle == -1 and not snap.player(b.id).has_flag]
+                and snap.player(b.id) is not None and snap.player(b.id).vehicle == -1 and not snap.player(b.id).has_flag
+                and not profiles.kd_warrior(b.p)]       # (custom, Nov 29: a KD Warrior backs nobody up)
         for q in posts:
             foes = [k for k, pos in known.items() if dist(pos, q) < s.BACKUP_R]
             holders = [b for b in alive if b.order.role == "defender" and b.order.point is not None
@@ -1937,6 +2074,9 @@ class Director:
             # (custom: no Demon at the wheel of a Warthog or a Mongoose, vehicles.DEMON_NO_DRIVE; Race laps excepted)
             # (custom, Nov 13: nor anyone at a Warthog's a Wheelman of ours is on his way to, Bot.wheel_yield: a job on
             # one already given is dropped)
+            if (profiles.kd_warrior(b.p) and snap.mode != "race"
+                    and not profiles.kd_vehicle_ok(vehicles.kind_of(v["kind"]), "driver")):
+                return False      # (custom, Nov 29) a KD Warrior drives the Scorpion only (Bot.may_drive)
             return (snap.mode == "race" or not (profiles.demon_rules(b.p) and vehicles.demon_no_drive(v["kind"]))) \
                 and not Bot.wheel_yield(b, v)
 
@@ -2070,7 +2210,8 @@ class Director:
                      else profiles.resource_priority)
             d, b = min(((dist(players[bid].pos, vp), b) for bid, b in near.items()
                         if skip.get((bid, h), 0.0) <= now and dist(players[bid].pos, vp) <= s.POWER_R and may_drive(b, v)),
-                       key=lambda x: (order(x[1].p), x[0]), default=(None, None))
+                       key=lambda x: (not (profiles.kd_warrior(x[1].p) and vehicles.kind_of(v["kind"]) == "scorpion"),
+                                      order(x[1].p), x[0]), default=(None, None))   # (custom, Nov 29: a KD Warrior's tank)
             if d is None or d > s.POWER_R:
                 continue
             leave(b)

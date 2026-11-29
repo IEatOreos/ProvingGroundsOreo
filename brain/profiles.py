@@ -280,9 +280,54 @@ def driver_priority(prof):
 
 
 def gunner_priority(prof):
-    """Legendary, Heroic and Scaling share the same gunner-call weight."""
+    """Legendary, Heroic and Scaling share the same gunner-call weight. (custom, Nov 29) A KD Warrior before them all:
+    the only gun it takes is the Gauss Warthog's (kd_vehicle_ok)."""
+    if kd_warrior(prof):
+        return -1
     priority = resource_priority(prof)
     return 1 if priority == 2 else priority
+
+
+# (custom, Nov 29, the owner) two play layers over a Mythic's, Demon's or Noble's style (its traits and how it fights
+# stay the style's; the layer says where it goes): "a personality for a noble or demon bot where like to roam together
+# or follow another bot of the same difficulty, or me" (Packhunter: director.pack_groups) and "a KD personality where
+# they only go to hotspots and stay there", "Just a player playing for their stats" (KD Warrior: director.kd_orders).
+# "All clan memebers get packhunter, all mythics and demons a nobles without a clan have an 80% chance to get
+# packhunter, or a 20% chance to get KD Warrior"
+PACKHUNTER, KD_WARRIOR = "packhunter", "kd_warrior"
+PACK_SHARE = 0.8
+# "They dont enter vehicles other wise": the Scorpion's wheel and the Gauss Warthog's gun ("always have priority for
+# the gauss warthog gunner, And they go for the scorpion")
+KD_SEATS = {("scorpion", "driver"), ("gauss", "gunner")}
+KD_GUNS = ("sniper", "focus_rifle")      # the guns it fetches first (director.power_runs)
+
+
+def squad_tier(prof):
+    """A difficulty that gets a play layer: Mythic, Demon and Noble (demon_rules); never Scaling."""
+    return prof.extra is None and demon_rules(prof)
+
+
+def roll_squad_style(prof, clan, rng=random):
+    """prof with its play layer: a clan member Packhunter, else PACK_SHARE Packhunter, the rest KD Warrior; other
+    difficulties none (prof as it was)."""
+    if not squad_tier(prof):
+        return prof
+    style = PACKHUNTER if clan or rng.random() < PACK_SHARE else KD_WARRIOR
+    return replace(prof, squad_style=style)
+
+
+def packhunter(prof):
+    return getattr(prof, "squad_style", None) == PACKHUNTER
+
+
+def kd_warrior(prof):
+    return getattr(prof, "squad_style", None) == KD_WARRIOR
+
+
+def kd_vehicle_ok(kind, seat):
+    """A KD Warrior may take this seat ("driver", "gunner" or the order "ride", "passenger" or "board") of this vehicle
+    kind (vehicles.kind_of)."""
+    return (kind, {"ride": "gunner", "board": "passenger"}.get(seat, seat)) in KD_SEATS
 
 
 def precision_profile(prof):
@@ -349,6 +394,8 @@ class Profile:
     extra: dict = None
     # Optional displayed label; Demon now also has its own real tier.
     label: str = None
+    # (custom, Nov 29) Mythic, Demon and Noble's play layer over the style: PACKHUNTER or KD_WARRIOR (roll_squad_style)
+    squad_style: str = None
 
 
 def make_profile(tier, personality, rng=random):

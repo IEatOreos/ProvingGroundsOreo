@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+### Packhunter and KD Warrior: play layers for Mythic, Demon and Noble, 2026-11-29
+
+The owner's request:
+- "a personality for a noble or demon bot where like to roam together or follow another bot of the same difficulty, or me"
+- "a KD personality where they only go to hotspots and stay there", "Just a player playing for their stats"
+
+Design: `docs/superpowers/specs/2026-11-29-packhunter-kd-warrior-design.md`, approved by the owner. Plan: `docs/superpowers/plans/2026-11-29-packhunter-kd-warrior.md`.
+
+**Who gets which (`brain/profiles.py`):**
+- New field `Profile.squad_style`, set by `roll_squad_style` when a bot joins (`tools/live_bots.py`). Only Mythic, Demon and Noble get one; never Scaling or a lower tier.
+- A bot with a clan tag (`looks.clan_of`) is always Packhunter. Every other one rolls 80% Packhunter, 20% KD Warrior ("All clan memebers get packhunter ... 80% chance to get packhunter, or a 20% chance to get KD Warrior").
+- The layer sits on top of the bot's style (Rusher, Flanker ...): the style's traits and fighting stay as they were. Aim, turn speed, protected precision and the Banshee miss rates are unchanged.
+
+**Packhunter (`Director.pack_groups`):**
+- At each spawn it calls for a leader within `PACK_R` 25 u ("Have it do a call off spawn, and make it radious based"). Then it rechecks every role pass while it has none.
+- A leader is the owner, or a Mythic, Demon or Noble of ours that is not a KD Warrior and follows nobody. The nearest one wins.
+  - The owner is named in `user/pack_leader.txt` (local, gitignored). Without that file, any person on the team counts.
+- It follows as an escort (`Order.target`). A group is at most 3 ("3 cap yes"). It is kept while both live and stay within 40 u.
+- A follower never leads, so two never follow each other.
+- Not in free for all, and not in Firefight (every teammate already goes with the person there).
+- The flag carrier, a VIP and a bot in a seat keep their own jobs.
+- The calls are in the team's events ("pack").
+- Followers are taken out of the team's role slots.
+- CTF squads count a leader's Packhunters toward its 3.
+- The Team Slayer Demon pairs (`demon_pairs`) skip any bot with a layer. The owner left this to me ("What you think is best"). Since every top bot now has a layer, no pairs form, and Legendaries play their own job.
+
+**KD Warrior (`Director.kd_orders`, `power_runs`, `brain/bot.py`):**
+- It holds a hot spot from `positions()`: the scored power positions and the owner's LiDAR Edit spots. It takes the nearest spot that no other KD Warrior of ours holds, as a post (`Order("mid")`). It fights from there in every mode (`Bot.slayer_post`), and it takes no space (`space_anchor`).
+- If it dies within 8 u of its spot, its next life goes to another one; otherwise it goes back ("We can try that").
+- In objective modes the most it does is escort a carrier of ours within 20 u ("They will only escort at max"). It is never in a blitz, a backup call or an infantry patrol.
+- **Sniper first:** it goes first for a loose Sniper Rifle, and a Focus Rifle is a run for it alone (`KD_GUNS`). A gun another bot is already sent for is skipped, as before.
+- **Vehicles:** only the Scorpion's wheel and the Gauss Warthog's gun ("They dont enter vehicles other wise"). This is enforced in `Bot.may_drive`, `Bot.seat_ok` and the director's own `may_drive`.
+  - It is first in line for gunner calls (`gunner_priority` -1) and for a Scorpion nobody of ours took.
+  - It goes for a free Scorpion within `WHEEL_SEEK_R` by itself (`Bot.kd_pick`), after its sniper run.
+
+**Validation:**
+- `tools/test_squad_styles.py` (new, 17 tests) covers:
+  - the roll: who gets a layer, clan members, the 80/20 split, and that the profile is otherwise unchanged;
+  - Packhunter: nearest leader in range, no following each other, the cap of 3, the owner by name, dropped on the leader's death or distance, nothing in FFA, Firefight or behind a KD Warrior, no Demon pair;
+  - KD Warrior: a free spot each, a new spot after dying at one, back after dying elsewhere, escort at most, no blitz, its seats and gunner priority, its post in every mode.
+- The full suite ran 1967 tests. Only the 2 known `test_layout_lifts` failures fail. `brain` and `tools/live_bots.py` import.
+- Not yet tested in game.
+  - A team made only of Nobles and Demons now has most of them following a leader, so fewer bots fill objective jobs. In CTF that means fewer defenders.
+  - The Focus Rifle run uses the weapon name `focus_rifle` as the map data gives it.
+
 ### Bots board and enter a Reach Warthog only inside the seat's prompt, on its side, 2026-11-28
 
 - **Why:** your hijack report, "The distance right now I feel is too far", and the side rule: "if you hijack from the passenger side, youll enter the warthog if its empty, or rip the passenger out". Your recording (`logs/seat_entries_20261128-205211`, Boneyard, stopped at each prompt's edge; "All three warthogs should be the same"):

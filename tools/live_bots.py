@@ -29,7 +29,8 @@ from brain import bot as botmod  # noqa: E402
 from brain import vehicles as V  # noqa: E402
 from brain.director import Director  # noqa: E402
 from brain.loadouts import Palette, liked_guns, record_death, want_slot  # noqa: E402
-from brain.profiles import make_profile  # noqa: E402
+from brain.profiles import make_profile, roll_squad_style  # noqa: E402
+from brain import looks  # noqa: E402
 from brain import scaling  # noqa: E402
 from brain import nade  # noqa: E402
 from brain.live import Live, LiveH2, LiveH3, LiveReach, LiveODST, LiveH4F, WEAPON_ALIAS  # noqa: E402
@@ -88,6 +89,17 @@ def think_order(bots, n):
     for k in range(max((len(v) for v in teams.values()), default=0)):
         out += [teams[t][k] for t in keys if k < len(teams[t])]
     return out
+
+
+def pack_leader_name(path=None):
+    """(custom, Nov 29, the owner: a Packhunter follows "Just me, or other Demons and nobles") the owner's gamertag from
+    user/pack_leader.txt (local, never committed: .gitignore user/), lower case; "" (any person on its team) without it."""
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "user", "pack_leader.txt")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read().strip().lower()
+    except OSError:
+        return ""
 
 
 def roster_pick(styles, tiers, dealt, team):
@@ -1319,6 +1331,7 @@ def main():
     said_calls = set()            # callouts already in the trace
     everyone = Everyone()         # the world line rows: still time, teammates formed up, who is in sights
     listed = {b["name"].lower(): b for b in panel}
+    PACK_LEADER = pack_leader_name()     # (custom, Nov 29) who a Packhunter follows of the people (director.pack_groups)
     dealt = {}                         # team -> bots dealt a style / tier so far (roster_pick)
     flag_before = {}
     t0 = time.time()
@@ -1863,6 +1876,9 @@ def main():
                         tier = mine.get("tier") or p_tier
                         prof = (scaling.profile(SCALE, style, rng, SCALE_CFG["weights"]) if tier == "scaling" else
                                 make_profile(tier, style, rng))
+                        # (custom, Nov 29) Mythic, Demon, Noble: Packhunter or KD Warrior over the style (a clan member
+                        # Packhunter: profiles.roll_squad_style)
+                        prof = roll_squad_style(prof, looks.clan_of(me.name), rng)
                         side = me.team % 2                 # map knowledge (holds, home) is red/blue
                         bots[index] = Bot(index, side, prof, MAP, random.Random(index))
                         bots[index].game_team = me.team     # its director: the game's team
@@ -1893,8 +1909,11 @@ def main():
 
                 def make(k, members):                   # (a director's members changed: rebuilt with them)
                     team = k[1] if isinstance(k, tuple) and k[0] == "side" else next(iter(members.values())).game_team
-                    return Director(team, MAP, members, random.Random(hash(k) & 0xFFFF), log=comms,
-                                    side=team % 2, home_rule=o.game in ("ce", "reach"))
+                    d = Director(team, MAP, members, random.Random(hash(k) & 0xFFFF), log=comms,
+                                 side=team % 2, home_rule=o.game in ("ce", "reach"))
+                    # (custom, Nov 29) Packhunter: no team in free for all; the owner's gamertag (user/pack_leader.txt)
+                    d.ffa, d.pack_leader = o.ffa, PACK_LEADER
+                    return d
                 regroup(directors, bots, snap, o.ffa, make)
                 for d in directors.values():
                     if snap.infected != -1 and not TEAMS:   # Halo 3 Infection: one side each, survivors or infected
