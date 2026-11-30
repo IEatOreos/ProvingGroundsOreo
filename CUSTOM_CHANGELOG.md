@@ -2,6 +2,141 @@
 
 ## Unreleased
 
+### Banshee pilots turn back after a short way out on every map, as on Boneyard, 2026-11-29
+
+The owner: "Whatever you think could help, The maps that are more congested theyre pretty bad on."
+
+**Why (a 10-agent read-only workflow: 3 trace measurers, a code map, 3 fix designs, 3 skeptical judges):**
+- **Forge World, the way out:** in `trace_reach_forge_halo_20261129-004457`, 11.4 of the 12.9 s its pilots spent with the range opening past the bomb's 18 u were on the way out of a run ("pass"). That leg flies `PASS_EXTEND` 22 u flat or `PASS_OUT_S` 6 s before turning back. Breakneck's (`20261129-144004`) way-out ticks opened at 3.8 u/s.
+- **Boneyard:** only Boneyard has its own short way out (`vehicles.CLEARANCE_MAP`: 13 u, 3.5 s, from the owner's own passes there: a median 12.7 u flat and 3.1 s pass to pass). It was the best bombing map: on Boneyard and Island the pilots crossed from 22 u to inside 18 u in under a second.
+- **Other findings, not changed here:**
+  - Breakneck's largest loss: bot 7 had 42 s with the bomb ready and its man out of sight past 18 u, 28.7 s of it "over the top to him", with the guards turning it 105-133 deg off him.
+  - Forge World's pilots fly 11-13 u over their man; no map entry, so the default 12-15 u run height applies.
+  - On both maps, many entries into the bomb's reach still ended with no press; those traces predate today's kept-view and last-chance fixes.
+- **Not built:** the judges' pick, a "bomb point" (fly to a spot 8 u over the man with a clear line instead of over the top, Breakneck's bucket), scored 5-6 of 10. Its points sat only 12.8-15.3 u from the man, and the judges listed real wall-strike and point-jumping risks plus a stale-position problem. The judges also noted the measured pilots predate today's two fixes, so it waits for a trace with them. The other two designs scored lower and are also not built:
+  - guard arbitration (2.5-5): it drops wall probes and cuts the side margin;
+  - minimal (2.5-5): a nose-based `behind`, mostly covered by `kept_bomb_aim`.
+
+**Change (`brain/bot.py` `Bot.air_pass`):** with the bomb kept selected (`bomb_kept()`: a Reach Banshee pilot), the way out is at most `AIR_BOMBER_EXTEND` 13 u flat and `AIR_BOMBER_OUT_S` 3.5 s on every map (Boneyard's values). The bomb's 3.2 s recharge is over by the turn back. Halo 3/4, other aircraft and a cycled bomb are unchanged.
+
+**Validation:** new `tools/test_banshee_way_out.py` (3 tests):
+- the values;
+- a kept bomb still out at 3.0 s and back in at 3.7 s;
+- a cycled bomb and Halo 4 still out at 3.7 s, back in past 6 s.
+
+All 63 Banshee tests pass. Full suite: 1988 tests, with the same 2 `test_layout_lifts.py` failures as before. Import check of `brain/` passed. No sim. **Untested in game.**
+
+### Banshee pilots wait for the 5 deg nose, but bomb anyway at a look's last chance, 2026-11-29
+
+The owner: "I want the banshee to shoot its bombs again. Why do they hesitate. Fix it, it was working decent the other day." Then: "Should we try to keep the 5 degree rule, but make it to where they shoot anyway?" and "Whatever you think could help, The maps that are more congested theyre pretty bad on."
+
+**Why (read-only, 44 live traces since Nov 26 19:00, the 8 with a bot flying a Banshee):**
+- No air or bomb code changed between Nov 27 and today's matches. No match has run since the kept-view fix below (the last trace is Breakpoint 15:15, no Banshee in it).
+- The best bombing game was live Boneyard `trace_reach_70_boneyard_20261126-200304`: 19 bomb presses in about 125 s of flying, 5 kills. 16 of its 19 lined-up moments (bomb ready, man at 6-18 u, the view on his led feet) ended in a bomb, mostly within 0.3-0.5 s. Later that evening two waits went into `Bot.bomb_release`: the craft's nose within `AIR_REL_NOSE_R` 5 deg of him (20:29) and the view on him `AIR_REL_AIM_S` 0.5 s first (21:12). After them, pilots pressed about half as often: 5-11 a game against 19, about 2-6 a minute against 9 (2.0 and 2.4 in today's two Banshee games).
+- Live Breakneck `trace_reach_cex_headlong_20261129-144004`: the view stayed on a man in reach for a median 0.27 s (bot 6) and 0.47 s (bot 7) at a time, with the walls and roof turning it off him. 10 of its 15 lined-up moments ended with no bomb. With the two waits, a look shorter than 0.5 s can never bomb.
+
+**Change (`brain/bot.py` `Bot.bomb_release`):**
+- **The 5 deg rule stays as the good shot.** With the nose within `AIR_REL_NOSE_R` 5 deg of him left/right (and not climbing), the bomb goes at once. Why it matters: the view is already on his led feet within about 1 deg on nearly every bomb, but the Banshee's body swings round after the view. At 20:03, the nose under 5 deg killed 5 of 6 bombs, 5-15 deg 0 of 5, and past 15 deg 1 of 8.
+- **Past 5 deg, the bomb waits until the look's last chance** (`Bot.bomb_last_chance`, new). It then goes with the nose within r of him (`atan2(3, d)`: 11 deg at 15 u, its yaw off scaled by the view's cos(pitch), the 20:03 window), or within `AIR_REL_NOSE_LOOSE` 17 deg after `AIR_REL_HOLD_MAX` 1 s on him. The last chance is any of:
+  - the view kept through the guards (`Bot.kept_bomb_aim`) is within `AIR_REL_LAST_EARLY` 0.15 s of its 1 s end;
+  - he leaves the bomb's 6-18 u reach or its line within `AIR_REL_LAST_LOOK` 0.3 s (`bomb_leaving`, which also counts a run not on him, whose view moves on);
+  - 1 s on him;
+  - with the view not kept, `AIR_REL_LAST_S` 0.3 s on him, since the guards can turn the view any tick.
+  
+  The note is "air: bomb, last chance: <why>". With the nose further off, it stays "air: bomb held, the nose not on him yet".
+- **The 0.5 s settle is out** ("air: bomb held, the aim settling on him"). The looks rarely lasted it; the kept view now holds a look up to 1 s. `AIR_REL_AIM_S` stays defined, unused. The 20:03 "swinging onto him" early release is not restored; the last chance covers it.
+- **Kept:** the bomb lead (Nov 26), the 15 u closing wait, the speed and boost checks, the left/right-only nose, the climbing-nose hold, and today's kept-view and climb fixes (below).
+
+**Validation:** `tools/test_banshee_bomb_riders.py`:
+- The settle test is replaced by "no settling wait with the nose on him".
+- New: "the nose within 5 deg bombs at once".
+- New: "past 5 deg it waits, then bombs at the look's last chance". At 8 deg it holds, bombs at 0.3 s unkept, and bombs at 0.85-0.9 s kept.
+- New: "a man the run is not on is bombed at once".
+- New: "far off only after a second and never past 17 deg".
+
+All 60 Banshee tests pass. Full suite: 1985 tests, with the same 2 `test_layout_lifts.py` failures as before. Import check of `brain/` passed. No sim (sim runs on hold). **Untested in game.**
+
+### Banshee pilots keep the view on their man while the kept bomb is ready, 2026-11-29
+
+The owner: "Bots arent using the banshee bomb anymore ... Are they bugged? Fix it."
+
+**Why (trace `trace_reach_cex_headlong_20261129-144004`, Breakneck Slayer; a 6-agent read-only workflow, its cause checked by 3 skeptics):**
+- There was no crash and no new code. No air or bomb code had changed since Nov 27. Breakneck's Banshee now read as a Banshee (the Nov 28 palette fix), and both pilots selected the bomb. Bot 6 flew 32 s and bot 7 116 s, for 5 bombs and 2 kills. Bot 7's 2 kills came from 3 bombs, so the bombs that went were good. Most of the stopping left no note.
+- Largest, not changed here: the run's own man was past the bomb's 18 u reach (`REACH_BOMB_R`) while `air_bomb_man` still held him (22 u new pick, 25 u kept). About 47 s of bot 7's on-man time, 12 s of bot 6's. The man was usually about 22 u flat and 12 u below, behind Breakneck's walls and roof ("over the top to him", "out of sight, the run goes on", "the map's roof over us, down").
+- Second, fixed: with the man at 6-18 u the view was off him for about 13 s (bot 7) and 6 s (bot 6). There were two reasons:
+  - The wall and near guards ("wall ahead, turning to open air", "climbing over", "too near something") turned the view after the run aimed it. The Nov 25 restore (`bomb_aim`) covered only a bomb being selected (rod "to"), which a kept bomb never has, so `air_snap_bomb`'s view check failed with no note. "too near something" fired 1,056 times on bot 7's ride, against 33 for a Boneyard pilot.
+  - `air_pass`'s "bomb ready, climbing over him" stopped only inside `AIR_BOMBER_DROP_R` (11 u). From 11 to 18 u, where the kept bomb's snap can fire, it pulled the view about 35 deg over his feet: 123 of bot 7's rows.
+- Minor on this map: the 5 deg nose (`AIR_REL_NOSE_R`) and the 0.5 s hold (`AIR_REL_AIM_S`), about 70 rows of bot 7's and 36 of bot 6's. Both were left as they are.
+
+**Change (`brain/bot.py`):**
+- New `Bot.kept_bomb_aim`. With the kept bomb ready (`bomb_sel` set, no shot under way, `rod_next` passed), the run on its man at 6-18 u with a line, and `AIR_BOMB_HOLD_H` (4 u) under it, `air_pass` records the view it aimed at him (`bomb_aim`, marked "kept"). `Bot.think` puts that view back after the guards, with the note "air: bomb ready, the view held on him".
+- That lasts at most `AIR_BOMB_AIM_KEEP_S` (1.0 s) a man, then the guards win for at least `AIR_BOMB_AIM_REST` (1.5 s). A stuck or boxed-in recovery (`air_rec`) still wins at once, as before.
+- `air_pass`'s climb over him now stops at the kept bomb's 18 u reach, not 11 u. A cycled bomb (no `can_cycle`) keeps the old 11 u.
+
+**Validation:**
+- `tools/test_banshee_bomb_riders.py`: new `KeptViewTests`, 3 tests: held in reach, not past reach or unselected, a 1 s window then a rest.
+- `tools/test_banshee_owner_bombs.py`: the climb test moved to 19.2 u, plus a new test that a kept bomb at 14.3 u keeps the nose on him while a cycled one still climbs.
+- All 57 Banshee tests pass. The full suite ran 1982 tests; only the 2 known `test_layout_lifts` failures fail. The import check passes.
+- Not tested in game, and no sim was run. The 18-25 u range gap is not fixed.
+
+### Bots get into a Reach Wraith from beside its hull, 2026-11-29
+
+The owner's report: "My last breakpoint game the wraith wasnt being used".
+
+**What the trace showed (`logs/trace_reach_dlc_invasion_20261129-151502.jsonl`, BTB Team Slayer):**
+- Both Wraiths spawned at (3.7, 30.8). Bots chose to go for them: 8 bots for the first, 12 for the second.
+- Every bot that got there stopped 2.56–2.6 u from the middle, beside the hull. The owner walked up onto the hull 3.4 u out.
+- A bot presses Use for an empty vehicle within 2.2 u of its middle (or 1.6 u of its door spot). So the bots never pressed, and gave up after 6 s (`vehicle_stalled`).
+- The first Wraith stood empty for 90 s, until the owner took it. A bot got in only after he left it elsewhere, from 2.25 u.
+- The second Wraith stood empty for 147 s, and no bot ever got in.
+- The owner got in from 0.6 u and 1.7 u. Native seats a bot in the nearest vehicle within 3 u across.
+- Offline, the level's path reaches the Wraith's door spot. I did not find why the live walk ends at 2.6 u (most likely the hull itself).
+
+**Now (`brain/vehicles.py` new `REACH_PRESS_R = {"wraith": 2.9}`, `brain/bot.py` "vehicle" goal):** in Reach, a bot going for an empty Wraith presses within 2.9 u of its middle. Every other vehicle and game keeps 2.2 u. Boarding an enemy's Wraith is unchanged.
+
+**Validation:** new `tools/test_wraith_enter.py` (4 tests). The first test asks for no Use press without the change. Full suite: 1,978 tests, with the same 2 `test_layout_lifts` Cage failures as before. Not tried in a game yet.
+
+### 8v8: Timberland out, nine of the owner's Forge maps in (Slayer and Multi Flag), 2026-11-29
+
+The owner: "In 8v8, dont use Timberland anniversary, I want you to use Ridgeline. ... Add Trident S2.0/ Relic/ Renegade V3/ Brick/ Delta Facility/ Refinery/ Mt. Lam Lam/ Rasu/ Wayont", then "8v8 for all of them, The same variant of Multi flag and Tu Slayer already on most maps. Wayont only gets Slayer."
+
+- **His proving_grounds.ini** (backup `proving_grounds.ini.before_btb_maps_20261129`):
+  - `btb.removemap=Timberland`. Ridgeline was already in the rotation.
+  - `btb.addmap=` for Trident S2.0, Relic, Renegade v3, Brick, Delta Facility, Refinery, Mt. Lam Lam, Rasu and Wayont, each his own copy in MCC's list (kind 3).
+  - 55 `btb.removepair=` lines, so those maps get only TU BTB TEAM SLAYER and TU MULTI FLAG CTF, and Wayont only TU BTB TEAM SLAYER.
+  - 8v8 now has 19 maps.
+- **`tools/bot_sim.py` MAP_FILES:** the nine maps by their files in LocalFiles (titles read from each file), so simulated 8v8 matches play them from his layouts. Each reads 22-54 weapons, 4-14 vehicles and 96-225 spawn points, and holds both Slayer and Multi Flag.
+- **Validation:** 20,000 simulated 8v8 ballots drew only those modes on the new maps and never Timberland. No DLL build was needed: the `removepair` support has been in since pg43. The full `tools/test_*.py` suite: 1974 run, 2 failures in `test_layout_lifts` (The Cage's lifts, `brain/`), which come from other uncommitted bot AI edits in progress and not from this change. **In game from the next time Proving Grounds is opened; not yet seen in a lobby.**
+
+### Bot Matchmaking: 66 new gamertags, Normal to Tactician, 2026-11-29
+
+The owner's list ("Add all of these names, spread their difficulties out from Normal to Heroic/Tactician based on what you find cool or lame"): 22 of his gamertags and 2 made-up ones beside each.
+
+- **Local data only** (`native/bin`, not in Git; merged by a scratchpad script; `bot_pool.txt`, `bot_pool_saved.ini`, `bot_pool_4v4.txt` and `bot_pool_8v8.txt` backed up first as `*.before_nov29_names`).
+- **Difficulties** (`bot_pool_saved.ini` `saved=` lines, play style any, no clan), picked by name and approved by the owner: Tactician 10 (Reaper_308, Klendoross, Bloodsreign, Ashenreign, Crimsonoath, Vscorpion, Kwraith, Wrath0823, Silentcrescent5, Quietsolstice7), Heroic 26, Normal 30 (the plain and goofy ones: the Big/Lil names, the xX..Xx tags, the city tags, Rage0420, ...).
+- **Queue spot** (his pick, "spread through queue"): in `bot_pool.txt`, under a `# Nov 29 list` note right after the 8v8 queue's next bot (Qwibbs, line 502), about one every 6 lines to the end, in a fixed-seed shuffle so the tiers mix. Both queues still start at the same bot as before (8v8 `next8=513` Qwibbs, 4v4 `next4=215` KillerDrone, was 243: `bot_profiles.ini`'s clan tags changed today, so its file was made again anyway). The next five 8v8 lobbies seat 2-3 new bots each.
+- **Name cut:** `Houstonwalker0523` is 17 characters; it is `Houstonwalker05` (the owner's pick).
+- Validation: the 4v4 and 8v8 files were made by a scratch build of the real `native/bots_panel.cpp` (`bot_pool_load`), and a second run on the result keeps them (their `# source=` stamp matches, so MCC uses them as they are). It reads 970 queued bots and 823 saved settings (757 + 66). Every new name is in each queue once. `service_record.py read_pool_names` lists them (824 bots). `tools/test_bot_matchmaking.py` passes. `tools/test_service_record.py` fails on a Game Variant title check (`Pinnacle`), unrelated to the pool and unchanged since Nov 27. Untested in game.
+
+### Assault: everyone attacks, no defender but the last minute ahead, 2026-11-29
+
+The owner's request (Tempest BTB Neutral Bomb): "I want no defenders unless its the last minute and were ahead. I want everyone attacking".
+
+**Before:** `Director.mode_slots` kept 2 defenders on our goal (1 while ours carried the bomb, 0 the last minute behind). In the live match (trace 20261129-012823), the owner's team had 2 at its goal for 69% of the match, 1 for 23%.
+
+**Now (`brain/director.py`, new `ASSAULT_ALL_ATTACK = True`):** when this team has a goal of theirs to plant on (Neutral Bomb, Multi Bomb), no defender slot is given. The freed bots fill the attack slots that follow: the overlooks of their goal and of mid.
+
+**Unchanged:**
+- The last minute ahead with no carrier of ours (`late_ahead`, posture `hide_and_hold`) still holds our goal.
+- A bomb of theirs planted on our goal still draws everyone to disarm it.
+- One Bomb's defending side (nothing to plant on) keeps its 2 defenders.
+- Stockpile is unchanged.
+- The bomb pushes (`bomb_push`), escorts, runners and the hunters on their carrier are unchanged.
+
+`ASSAULT_ALL_ATTACK = False` brings back the old 2 / 1 / 0.
+
+**Validation:** new `tools/test_assault_all_attack.py` (7 tests). Full suite: 1,974 tests, with the same 2 `test_layout_lifts` Cage failures as before. Not tried in a game yet.
+
 ### Packhunter and KD Warrior: play layers for Mythic, Demon and Noble, 2026-11-29
 
 The owner's request:
@@ -46,6 +181,113 @@ Design: `docs/superpowers/specs/2026-11-29-packhunter-kd-warrior-design.md`, app
 - Not yet tested in game.
   - A team made only of Nobles and Demons now has most of them following a leader, so fewer bots fill objective jobs. In CTF that means fewer defenders.
   - The Focus Rifle run uses the weapon name `focus_rifle` as the map data gives it.
+
+### Breakneck's Banshee is a Banshee to the bots again, 2026-11-28
+
+The owner, live Breakneck Land Grab: "Accu was in the banshee once, and starbucks was in it the second time", and neither switched to the bomb.
+
+**Why (trace `trace_reach_cex_headlong_20261128-224741`):**
+- Both were logged driving a "revenant" standing on the map's Banshee spot (0.19, 21.02, 7.10). There was no air or bomb note all match, so the Banshee pilot's code never ran.
+- The bots name a Forge variant's vehicles from its palette (`brain/mvar.py`, `maps/_shapes/reach_palettes.json`). Breakneck's built-in `headlong_default_031.mvar` places that piece from palette entry 58, which the export listed as the Revenant. Entry 55 was listed as the Banshee.
+- Every built-in Reach variant was checked against its base map. Island, Boneyard, Tempest, the Preserve, Breakpoint's and Timberland's defaults, and Breakneck's warthogs and ghosts all match. This piece was the only wrong name. The other differences are vehicles those variants move 1-11 u.
+
+**Change:**
+- `maps/_shapes/reach_palettes.json` (game-derived, ignored by Git, changed locally only): Breakneck's (map id 10050) palette entries 55 and 58 swapped. The variant's saved objects (`maps/reach_cex_headlong/variants/v2e9a3603/mvar_objects.json`, also ignored) now say banshee there.
+- `brain/live.py` `LiveReach._learn_vehicle`: when a vehicle's placement name and its own tag's name are different kinds, brain.txt says so once per tag ("vehicle name check: ..."). A line there names another palette entry to check.
+- Entry 55 being the Revenant is inferred from the swap, not seen in game.
+
+**Validation:**
+- `tools/test_reach_palette_names.py` (new): every built-in variant vehicle on a base map's vehicle spot keeps its name, and Breakneck's default variant has its Banshee. Both tests fail on the old palette and pass now. They are skipped without MCC or the palette export.
+- The full suite ran 1950 tests. Only the 2 known `test_layout_lifts` failures fail. The import check passes.
+- Not yet tested in game.
+
+### Land Grab: a score stuck from last round no longer hands out zones, 2026-11-28
+
+The owner, live Breakneck Land Grab: the bots on his team "are all gathering around a territory we already have captured and hold", then "They eventually moved, but last a long time".
+
+**Why (trace `trace_reach_cex_headlong_20261128-224741`):**
+- The bots' score read stayed at 1-3 from 182 s, in round 1, to the end of the trace (578 s), although zones were taken in round 2.
+- At round 2 the old 1-3 was taken as this round's count. Within 8 s (335-343 s), `lock_from_score` gave four zones to whoever stood nearest.
+- With the score counted as read, the 30 s rule (a zone held alone 30 s is taken) was off. So the zone his team took stayed neutral to the brain from 365 s on, and two to six of his team's bots stood on it with the objective goal for 210 s.
+
+**Change (`brain/modes.py`):**
+- Each round keeps the score it began with (`Watch.round_base`, set at each new round). `lock_from_score` counts only points scored since then (`round_scored`).
+- Capture Lock goes by the score only once the score has moved this round (`round_score_moved`). Until then, the 30 s rule takes zones, locked once taken.
+- A score that works is used as before. A score that resets each round, or counts up across rounds, takes zones from its first point in the round.
+- `territory_round` now runs before that check, so a new round is seen first.
+
+**Validation:**
+- `tools/test_land_grab.py`: 2 new tests, a score stuck from round 1 and a score counting up across rounds. All 19 Land Grab tests pass.
+- The full suite ran 1948 tests. Only the 2 known `test_layout_lifts` failures fail. The import check passes.
+- Not yet tested in game. Whether Reach's Land Grab score resets each round or adds up across rounds is not known; the change handles both.
+
+### Tempest's middle man cannons in the bots' map, 2026-11-28
+
+The owner: "on tempest is there any way to make the bot take the gravity lift if the choose lane 1? Or the middle lane. It makes the time quicker if they go down middle." Asked, he named the two middle man cannons (one in front of each base, not the side ones) and said "The both land on the hill, but both hills are still faster". He wants them taken "When its quicker while carrying flag, or if they want to get to the hot spot on the hill", on Tempest only.
+
+**Why bots never used them:**
+- Nobody had ridden them. `lidar.json` had one simulator ride from red's, 7 u to the ground beside the hill, and none from blue's.
+- The rides solved from the map's tags are added for gravity lifts only (`maps.map_lift_rides`), and these are man cannons.
+
+**The change:**
+- `maps/reach_dlc_medium/owner_rides.json` adds the two cannons as owner rides, so they are Tempest only.
+  - Take-off is where you step in (`tools/lidar_rides.py step_in`: (0, ±18.73, 5.25)). Landing is the hill top in front, (0, ±14.85, 6.9).
+  - Blue's landing is the solver's hands-off one, which the owner confirmed. Red's is its mirror.
+- The nav costs each ride by the flat, as other drawn cannons are, at 3.25.
+- An owner ride may now give `flight_s`, its seconds aloft (`maps.owner_ride_links`), and `Bot.cannon_of` waits that long for the landing. Both are set to 5.0.
+  - The solver puts these throws at 3.4-4.9 s and about 10 u up. Without `flight_s`, a 4 u throw at the flat speed gave 1 s, so the bot would have called it "short" at 3 s and kept off the cannon for 60 s.
+
+**What the nav does with them** (Tempest terrain, `jump` + `human` costs):
+- Up the hill, the rides are taken. Red's flag to its hill top went from 37.2 to 22.9, and blue's from 23.9 to 22.8. From each pad, the next step to its hill is the ride.
+- On the way to mid and base to base, the nav alone does not take the rides. Red's flag to mid stays 42.7, and flag to flag stays 85.0. The hill top is only 4 u ahead and walking off it is no quicker by the nav.
+- **The lift chance covers that.** Asked, the owner said: "Have it be a chance like our normal chance to take a lift is."
+  - `Bot.lift_detour` already rolls `LIFT_P` (60%) for an owner's cannon on any trip. Won, the bot takes the ride when it lands nearer the goal and costs at most `LIFT_DETOUR` (15) or 75% of the trip more.
+  - Through the cannon is about 4 longer: red's flag to mid is 46.9 against 42.7. So on a won roll, mid-lane bots and carriers running home (any move, `move_to`) ride it. On a lost roll they take the nav's own way.
+  - Fix: the chance gave a cannon its flat airtime, `air_s` 1 s, so the bot would give up 3 s into a 5 s throw. It now uses `flight_s` too, as `cannon_of` does.
+
+**Validation:**
+- `tools/test_tempest_cannons.py` adds 6 tests, all passing: the flight time kept with the cost still by the flat, bad values left out, the bot's wait, Tempest's two middle pads only, the nav taking each ride up its hill, and the lift chance (red and blue flag to mid, and both carriers' runs home, by their cannon with 5 s aloft on a won roll; none on a lost one).
+- `test_owner_rides` passes (8 tests).
+- Full suite: 1917 tests. The only 2 failures are the Forge World Cage lift and cannon tests (`test_layout_lifts`), which come from the other uncommitted lift work.
+- Untested in a match. The landing spot and flight time come from the map's solved physics and the owner's word, not from a recorded ride.
+- **Known gap.** Saving Tempest's rides from the LiDAR view (`tools/spots.py`, line 309) rewrites the file with name, kind, take-off and landing only, which drops `flight_s`.
+
+### CTF standoff at the hold spot: one guard, everyone else gets our flag back, 2026-11-28
+
+The owner: "if the flag carrier is at a flag hold position the team will stop escorting and go back to playing normal". Both teams had held the enemy flag at their hold spots, waiting for their own flag, with "over half the team just defending the flag carrier". Asked, he chose:
+- the rest get our flag back;
+- "1 guard never a Noble Demon or mythic";
+- the same rule when a person holds the flag.
+
+**What his last match showed** (Tempest, TU MULTI FLAG CTF MM, `trace_reach_dlc_medium_20261128-175137`):
+- Both carriers were bots (PacMan red, WinterSoldier blue). From about 120 s they sat at their hold spots 60 u apart for 5 minutes. On blue, 4 of the other 6 bots stood within 6 u of WinterSoldier.
+- The standoff rule already gave one escort and sent the rest after our flag, but two things broke it:
+  - **Easy bots.** Easy plays for itself (assign_roles) and runs at their flag "where it is" (`Director.straight_objective`). In a teammate's hands, that is our own carrier: AshenBlade11 and Banditer stood on him all match.
+  - **The escort pick.** The one escort slot went to whoever was nearest, a Demon (MrTaco) among them.
+
+**The change** (`brain/director.py`):
+- **The guard.** A carrier of ours, bot or person, within `HOLD_AT_R` (6 u) of a hold spot in the standoff (`Director.at_hold_spot`) gets one escort slot with fit `"guard"`, two of us or more. The hold spots are the post `carry_point` sends him to, our base's other posts and our capture point.
+  - The guard is the lowest difficulty first (`profiles.defend_priority`), never a bot with Demon's rules (`profiles.demon_rules`: Demon, Noble, Mythic). With only those left, there is no guard.
+  - Everyone else hunts our flag, as the standoff did.
+- **Easy bots.** In CTF, with their flag in a teammate's hands and ours out, Easy bots run at our flag instead.
+- **Unchanged:**
+  - a carrier still on his way home, which keeps the standoff's one escort, picked as before;
+  - the carry play while our flag is home.
+
+**Tests.**
+- `tools/test_ctf_hold_guard.py` (new, 10 tests):
+  - one guard and the rest hunting, at 2, 4, 6 and 8 of us;
+  - a person carrying;
+  - on the way home unchanged;
+  - no guard with our flag home;
+  - the radius;
+  - Demon, Noble and Mythic passed over for a Heroic;
+  - the lowest difficulty first;
+  - only Demons left, no guard;
+  - an Easy bot going for our flag, and for theirs otherwise.
+- Full run: 1902 tests, 2 failures, both in `tools/test_layout_lifts.py` (The Cage's cannon and lift data). That file imports nothing changed here; the failures come from other uncommitted lift work.
+- `brain.director` imports.
+- Untested in a match.
 
 ### Bots board and enter a Reach Warthog only inside the seat's prompt, on its side, 2026-11-28
 

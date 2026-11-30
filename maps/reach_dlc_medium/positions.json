@@ -1,6 +1,78 @@
 [
  {
   "pos": [
+   -0.5,
+   -6.75,
+   7.4
+  ],
+  "score": 1.0,
+  "sees": 26,
+  "height": 3.2,
+  "duck": true,
+  "owner": true
+ },
+ {
+  "pos": [
+   -10.77,
+   -13.26,
+   6.55
+  ],
+  "score": 1.0,
+  "sees": 17,
+  "height": 3.4,
+  "duck": true,
+  "owner": true
+ },
+ {
+  "pos": [
+   3.0,
+   -15.5,
+   7.4
+  ],
+  "score": 1.0,
+  "sees": 7,
+  "height": 3.4,
+  "duck": true,
+  "owner": true
+ },
+ {
+  "pos": [
+   0.0,
+   5.75,
+   7.3
+  ],
+  "score": 1.0,
+  "sees": 29,
+  "height": 3.1,
+  "duck": true,
+  "owner": true
+ },
+ {
+  "pos": [
+   -2.25,
+   15.75,
+   7.4
+  ],
+  "score": 1.0,
+  "sees": 10,
+  "height": 3.4,
+  "duck": true,
+  "owner": true
+ },
+ {
+  "pos": [
+   10.25,
+   12.75,
+   6.6
+  ],
+  "score": 1.0,
+  "sees": 25,
+  "height": 3.4,
+  "duck": false,
+  "owner": true
+ },
+ {
+  "pos": [
    -18.02,
    -11.76,
    3.1

@@ -41,6 +41,21 @@ INV_COMMIT = 30.0           # an Invasion attack keeps its territory at least th
 # the play before (A/B)
 CARRY_PLAY, CUTOFF = True, True
 CTF_DEFEND_LEAD = 2         # (custom, Nov 9) CTF: one defender only this many captures ahead or more (role_slots)
+# (custom, Nov 29, the owner: "I want no defenders unless its the last minute and were ahead. I want everyone
+# attacking") Assault with a goal of theirs to plant on (Neutral Bomb, Multi Bomb): no defender on our goal; the
+# last minute ahead still holds it (mode_slots' late_ahead), a bomb planted on ours still draws all to disarm it. One
+# Bomb's defending side (nothing to plant on) keeps its defenders. Live Tempest Neutral Bomb 20261129-012823: two held
+# our goal 69% of the match. False: the old 2 / 1 / 0
+ASSAULT_ALL_ATTACK = True
+# (custom, Nov 28, the owner: "if the flag carrier is at a flag hold position the team will stop escorting and go back
+# to playing normal" -- "Get our flag back", "1 guard never a Noble Demon or mythic", a person carrying too) A carrier
+# of ours within HOLD_AT_R u of a hold spot (Director.at_hold_spot: the post carry_point sends him to, our base's other
+# posts, our capture point) while our flag is out and the variant needs it home (the standoff): one guard stays with
+# him (fit "guard": never Noble, Demon or Mythic, the lowest difficulty first), everyone else hunts our flag back.
+# Live, Tempest Multi Flag 20261128-175137: both carriers sat at their hold spots 60 u apart for 5 minutes with 4 of
+# blue's other 6 bots within 6 u of theirs: a Demon as its one escort, and its two Easy bots, which ran at "their flag
+# where it is" (straight_objective): in our carrier's hands
+HOLD_AT_R = 6.0
 # CTF: their flag on its stand, a runner or escort of ours within PULL_FIRST_R u of it is not called into a teammate's
 # vehicle by its horn (honk_orders) nor sent to a vehicle's empty gun (vehicle_orders): the pull first, the carrier
 # rides (upstream 0.3.0, build 20261112-1632; only this one extra condition of his note #3: our role_slots and the
@@ -999,6 +1014,8 @@ class Director:
         for slot_i, (role, point, fit) in enumerate(slots):
             if not free:
                 break
+            if fit == "guard" and all(profiles.demon_rules(b.p) for b in free):
+                continue      # (custom, Nov 28) the hold spot's guard: never Noble, Demon or Mythic; none left, no guard
 
             def cost(b):
                 pos = snap.player(b.id).pos
@@ -1009,6 +1026,8 @@ class Director:
                     return priority, c
                 if fit == "low_tier":   # (custom) CTF's one defender: the lowest difficulty, not Easy; then the nearest
                     return profiles.defend_priority(b.p), c
+                if fit == "guard":      # (custom, Nov 28) the hold spot's guard: never Noble, Demon or Mythic (HOLD_AT_R)
+                    return (99 if profiles.demon_rules(b.p) else profiles.defend_priority(b.p)), c
                 if isinstance(fit, tuple):   # (custom) a CTF cut-off worked out for one bot (intercepts): it, else the nearest
                     return (0 if b.id == fit[1] else 1), c
                 c -= 0.8 * getattr(b.p, fit, 0.5)                    # personality fit
@@ -2360,6 +2379,11 @@ class Director:
             own = (snap.flags or {}).get(s.team)
             if f is None and own is not None:     # One Flag defence: their flag does not exist; ours is the job (
                 return own.pos                    # an Easy bot ran 96% of a round to their empty stand)
+            # (custom, Nov 28) their flag in a teammate's hands while ours is out: ours is the job (HOLD_AT_R's note:
+            # Tempest's two Easy bots stood on our own carrier at his hold spot for 5 minutes)
+            mate = snap.player(f.carrier) if f is not None and f.carrier is not None else None
+            if mate is not None and mate.team == s.team and own is not None and own.state != "home":
+                return own.pos
             return f.pos if f is not None else s.map["flags"][1 - s.side]
         if snap.mode == "king" and snap.hill is not None:
             return snap.hill
@@ -2509,13 +2533,17 @@ class Director:
             if carrier.id in s.bots:      # (a person carrying it runs it himself: no bot runner home, the escorts on him;
                 slots.append(("runner", home, "objective"))   # Boardwalk: they escorted a bot "runner", 25-46 u off)
             esc = (1 if n >= 4 else 0) if standoff else min(2, n - 1)
+            # (custom, Nov 28) waiting at his hold spot in the standoff: one guard (HOLD_AT_R), the rest hunt below
+            at_hold = standoff and s.at_hold_spot(snap, carrier)
+            if at_hold:
+                esc = 1 if n >= 2 else 0
             if not standoff and CARRY_PLAY:
                 # a carry is the team's (the sim on The Pit, 8v8: carriers dead 3-6 s after the pull at the stand, 6-7 of
                 # theirs within 15 u and 0-0.4 of ours within 10): three on him from six of us
                 esc = max(esc, min(3 if n >= 6 else 2, n - 1))
             if all_in_carry:
                 esc = n - 1
-            slots += [("escort", carrier.pos, "aggression")] * max(0, esc)
+            slots += [("escort", carrier.pos, "guard" if at_hold else "aggression")] * max(0, esc)
         if own is not None and own.state != "home":   # our flag is out: hunt the carrier or return it
             # research 12 section 3.5: an enemy carrying ours home while theirs is home: everyone but one defender
             # collapses on him (nothing blocks his capture). Live, Boardwalk the empty stand and a runner still
@@ -2938,6 +2966,8 @@ class Director:
             # Assault: no defender the last minute behind (ASS-MULTI-12), one while ours runs the bomb (ASS-NEUT-02: the
             # carrying side's second defender goes up to mid)
             keep = 2 if snap.mode == "stockpile" else 0 if late_behind else 1 if ours_carried else 2
+            if snap.mode == "assault" and enemy_goals and ASSAULT_ALL_ATTACK:
+                keep = 0      # (custom, Nov 29, the owner) everyone attacks: no defender but late_ahead's (above)
             for g in hold[:1]:
                 slots += [("defender", s.spread(g, k, 3.0), "camping") for k in range(keep)]
             if snap.mode == "assault" and enemy_goals:
@@ -3488,6 +3518,15 @@ class Director:
                 continue
             out.append(h)
         return out
+
+    def at_hold_spot(s, snap, carrier):
+        """(custom, Nov 28) A carrier of ours (a bot or a person) waiting where carries wait for our flag to come home:
+        within HOLD_AT_R of the post carry_point sends him to, our base's other posts (home_posts) or our capture
+        point."""
+        if carrier is None or not carrier.alive:
+            return False
+        spots = list(s.home_posts(snap)) + [s.capture_point(snap), s.carry_point(snap)]
+        return any(q is not None and dist(carrier.pos, q) <= HOLD_AT_R for q in spots)
 
     def carry_point(s, snap):
         """Where a carrier goes: CTF home (our flag out and the variant needs it home: the base's post farthest from

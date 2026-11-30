@@ -369,6 +369,11 @@ def owner_ride_links(names):
         if r["kind"] == "cannon":
             flat = math.hypot(r["land"][0] - r["take_off"][0], r["land"][1] - r["take_off"][1])
             k.update(launch=1, air_s=round(max(1.0, flat / OWNER_CANNON_SPEED), 2))
+            # (custom, Nov 28) a high throw's seconds aloft ("flight_s"), when the file gives them: how long Bot.ride_cannon
+            # waits for the landing, the nav's cost still by the flat (Tempest's middle cannons: ~5 u on in ~3.5-5 s,
+            # tools/lidar_rides.py; the owner: "both hills are still faster")
+            if isinstance(r.get("flight_s"), (int, float)) and r["flight_s"] > 0:
+                k["flight_s"] = float(r["flight_s"])
         return k
     return [link(r) for nm in names for r in owner_rides(nm)]
 

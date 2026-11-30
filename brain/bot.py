@@ -1140,9 +1140,15 @@ AIR_BOMB_NO_BOOST_R = 30.0  # (custom, Nov 25) u: a Reach bomber's dive is not b
 AIR_REL_NEAR_R = 15.0       # u 3D: a kept bomb on a man still closing goes from here in, not at the first 18 u
 AIR_REL_MAX_SPD = 12.0      # u/s: no bomb faster (live Spire, Nov 25: 1 kill in 14 bombs at 12 u/s or more)
 AIR_REL_VIEW_S = 0.4        # s: the view on him this long, the nose swinging onto him: the bomb goes
-AIR_REL_NOSE_LOOSE = 0.3    # rad: ... with the nose no further off him than this (Nov 26: no longer used, AIR_REL_NOSE_R)
-AIR_REL_NOSE_R = math.radians(5.0)  # rad: (Nov 26) the craft's nose this near him left/right, or the bomb is held
-AIR_REL_AIM_S = 0.5         # s: (Nov 26) the view on his feet this long before the bomb goes (bomb_release)
+AIR_REL_NOSE_LOOSE = 0.3    # rad: ... with the nose no further off him than this (Nov 29: a last chance after 1 s)
+AIR_REL_NOSE_R = math.radians(5.0)  # rad: (Nov 26) the craft's nose this near him left/right, or the bomb is held ...
+# (custom, Nov 29) ... until the look's last chance (Bot.bomb_last_chance): the view kept through the guards this near its
+# end (s), he out of reach or the line this soon (s), or the view not kept, on him this long (s)
+AIR_REL_LAST_EARLY, AIR_REL_LAST_LOOK, AIR_REL_LAST_S = 0.15, 0.3, 0.3
+# (custom, Nov 29) a kept-bomb Reach Banshee pilot's way out of a run, every map: u flat, s (Bot.air_pass; Boneyard's
+# vehicles.CLEARANCE_MAP extend / out_s, the owner's own passes there)
+AIR_BOMBER_EXTEND, AIR_BOMBER_OUT_S = 13.0, 3.5
+AIR_REL_AIM_S = 0.5         # s: (Nov 26) the view on his feet this long first (Nov 29: no longer used, bomb_release)
 AIR_BOMB_LEAD_CAP = 3.0     # u: (Nov 26) a Reach bomber's lead on a walking man at most (Bot.bomb_lead)
 AIR_REL_WAIT_MAX = 0.6      # s: 15 u further off than this at the closing speed: no waiting for it
 AIR_REL_CLOSING_MIN = 1.0   # u/s: closing slower than this, he is at his nearest: the bomb goes
@@ -1164,6 +1170,10 @@ AIR_BOARD_R = 1.5       # u: (custom, Nov 25) where a bot stands to get into an 
                           # (live Reach Banshee boardings, four Spire matches Nov 25: the press took at 1.3-2.66 u)
 AIR_BOMB_STEEP_UP = 8.0  # (custom, Nov 25) u over its man: a ready bomb's dive goes on down at him from over this (air_pass)
 AIR_BOMB_HOLD_H = 4.0  # (custom, Nov 25) u over the floor: a selected bomb keeps the dive on its man down to this (air_pass)
+# (custom, Nov 29) a kept bomb ready, its man in reach with a line: the view the run aimed at him is held through the
+# guards (Bot.think) at most this long a man, then the guards win at least AIR_BOMB_AIM_REST s (Bot.kept_bomb_aim)
+AIR_BOMB_AIM_KEEP_S = 1.0
+AIR_BOMB_AIM_REST = 1.5
 AIR_BOMB_LEAD_S, AIR_BOMB_LEAD_MAX = 0.3, 6.0   # (custom, Nov 25) s, u: the bomb selected this early on the way in (air_snap_bomb)
 AIR_BOMB_NEAR = 3.0   # (custom, Nov 25) u: a selected bomb still goes on a man this near under its aim (bomb_lined)
 AIR_BOMB_HOLD = 0.4   # (custom, Nov 20) s: a Reach bomber's selected bomb waits this long for a man under its aim (fuel_rod)
@@ -4233,7 +4243,7 @@ class Bot:
                 # feet), whatever the guards turned it to ("wall ahead, turning to open air" swung it 15-28 deg off him
                 # at 414.9 and 476.1 s, live Spire 20261125-183823: the rock he stood by)
                 act.yaw, act.pitch = aim[1], aim[2]
-                s.note("air: bomb up, the nose held on him")
+                s.note("air: bomb ready, the view held on him" if len(aim) > 3 else "air: bomb up, the nose held on him")
             s.air_snap_bomb(now, me, act, snap)    # (custom, Nov 19: Reach, the bomb on whoever is under the nose)
             s.air_snap_fire(now, me, act, snap)
             if act.fire and getattr(s, "rod", None) is None and s.piloting(me, snap) and s.reach_bomber():
@@ -4322,7 +4332,10 @@ class Bot:
                     near_door = (near is not None and near[0] == want and near[1] <= vehicles.BOARD_PRESS_R
                                  and abs(me.pos.z - v["pos"][2]) < 1.5)
                 else:
-                    near_door = dist(me.pos, vp) < 1.6 or dist(me.pos, Vec(*v["pos"])) < 2.2
+                    # (custom, Nov 29) a Reach Wraith from up to its own reach (vehicles.REACH_PRESS_R: its hull
+                    # keeps a bot out past 2.2 u)
+                    mid_r = vehicles.REACH_PRESS_R.get(vehicles.kind_of(v["kind"]), 2.2) if s.game == "reach" else 2.2
+                    near_door = dist(me.pos, vp) < 1.6 or dist(me.pos, Vec(*v["pos"])) < mid_r
                 if near_door:
                     act.action = int(now * 6) % 2 == 0   # tap action until in: only presses count
                     # which seat (Reach: native fills the enter-seat interaction; a bot's own is empty, so Use alone
@@ -6279,8 +6292,8 @@ class Bot:
     def bomb_release(s, now, me, v, e, d, ya, pa, r, act):
         """(custom, Nov 25) The kept bomb's shot on e, the view on his feet within r and inside REACH_BOMB_R (air_snap_bomb):
         True to let go now. (c) the boost let off this tick, and never past AIR_REL_MAX_SPD; (a) the craft's own nose
-        (v["fwd"]) within AIR_REL_NOSE_R of him left/right and not climbing (Nov 26; was within r, or swinging onto him
-        within AIR_REL_NOSE_LOOSE); (b) past AIR_REL_NEAR_R only when he leaves the line first
+        (v["fwd"]) not climbing and within AIR_REL_NOSE_R of him left/right, or within r at the look's last chance
+        (Nov 29, bomb_last_chance; the 0.5 s settle out); (b) past AIR_REL_NEAR_R only when he leaves the line first
         (bomb_leaving) or the craft is at its nearest (closing under AIR_REL_CLOSING_MIN, or 15 u more than AIR_REL_WAIT_MAX
         off), or after AIR_REL_HOLD_MAX on him. Each man's clock apart (s.rel_on: id -> [first, last, nose off]), dropped
         AIR_REL_GAP s after the view leaves him. Live Spire 20261125-193322: all 15 kept bombs went at 17-19 u, the tick he
@@ -6312,20 +6325,22 @@ class Bot:
                 s.note("air: bomb held, the nose climbing")
                 return False
             # (Nov 26, live Boneyard 20:03: 18 bombs; the nose under 5 deg off him left/right killed 5 of 6, 5-15 deg 0 of
-            # 5, past 15 deg 1 of 8 - the view on his feet within 1 deg on nearly all. The owner: "they still dont wait
-            # long enough to line up the shot". So no early release on a nose swinging onto him, nor a wider window
-            # further off: held until the nose is within AIR_REL_NOSE_R)
+            # 5, past 15 deg 1 of 8 - the view on his feet within 1 deg on nearly all) The bomb waits for the nose within
+            # AIR_REL_NOSE_R, but (custom, Nov 29, the owner: "keep the 5 degree rule, but make it to where they shoot
+            # anyway") not past the look's last chance (bomb_last_chance): then the nose within r of him (11 deg at 15 u,
+            # the yaw off scaled by the view's cos(pitch), live 20:03's window), AIR_REL_NOSE_LOOSE after AIR_REL_HOLD_MAX.
+            # Live Breakneck 20261129-144004: the view on a man in reach 0.27-0.47 s at a time (the walls and the roof
+            # turn it) and the nose within 5 deg on 5 of its 15 lined-up looks, so 10 went with no bomb. The Nov 26
+            # AIR_REL_AIM_S 0.5 s settle is out (the look rarely lasted it; the kept view holds it, kept_bomb_aim)
             off = abs(wrap(ya - ny))
             st[2] = off
             if off >= AIR_REL_NOSE_R:
-                s.note("air: bomb held, the nose not on him yet")
-                return False
-        # (a2, Nov 26) the view on his feet AIR_REL_AIM_S first. Live Boneyard 20:03 + 20:29: bombs let go under 0.5 s on
-        # him killed 2 of 18, 0.5 s or more 7 of 11 (the view on his feet within 1 deg and the nose on him on most of both).
-        # The owner's own Banshee run (20:41, 5 kills in 39 s): his crosshair on the man 1-1.5 s before every kill
-        if held < AIR_REL_AIM_S:
-            s.note("air: bomb held, the aim settling on him")
-            return False
+                why = s.bomb_last_chance(now, me, e, d, held)
+                wide = AIR_REL_NOSE_LOOSE if held >= AIR_REL_HOLD_MAX else r
+                if why is None or off * math.cos(pa) >= wide:
+                    s.note("air: bomb held, the nose not on him yet")
+                    return False
+                s.note("air: bomb, last chance: " + why)
         # (b) nearer than the first tick at 18 u while still closing on him
         if d > AIR_REL_NEAR_R and held < AIR_REL_HOLD_MAX:
             to, rel = e.pos - me.pos, me.vel - e.vel
@@ -6337,6 +6352,28 @@ class Bot:
                     return False
             s.note("air: bomb at 15-18 u, he leaves the line or it is at its nearest")
         return True
+
+    def bomb_last_chance(s, now, me, e, d, held):
+        """(custom, Nov 29) Why this look at e is about to end, or None (bomb_release: the bomb goes without the 5 deg
+        nose then). The view kept on him through the guards (kept_bomb_aim) within AIR_REL_LAST_EARLY of its end; he
+        leaves the bomb's reach or its line within AIR_REL_LAST_LOOK s (bomb_leaving: also a run not on him, whose view
+        moves on); AIR_REL_HOLD_MAX on him; or, the view not kept, AIR_REL_LAST_S on him (the guards turn it any tick)."""
+        aim, on = getattr(s, "bomb_aim", None), getattr(s, "bomb_aim_on", None)
+        kept = (aim is not None and len(aim) > 3 and aim[0] == now and on is not None and on[0] == e.id)
+        if kept and now - on[1] >= AIR_BOMB_AIM_KEEP_S - AIR_REL_LAST_EARLY:
+            return "the held look ends"
+        lo, hi = REACH_BOMB_R
+        to, rel = e.pos - me.pos, me.vel - e.vel
+        closing = (rel.x * to.x + rel.y * to.y + rel.z * to.z) / max(d, 1e-6)
+        if not lo <= d - closing * AIR_REL_LAST_LOOK <= hi:
+            return "he leaves its reach"
+        if s.bomb_leaving(me, e, AIR_REL_LAST_LOOK):
+            return "he leaves the line"
+        if held >= AIR_REL_HOLD_MAX:
+            return "a second on him"
+        if not kept and held >= AIR_REL_LAST_S:
+            return "a short look"
+        return None
 
     def bomb_leaving(s, me, e, t):
         """(custom, Nov 25) A man under the view will be out of the bomb's line t s on (bomb_release): the run is not
@@ -8549,6 +8586,13 @@ class Bot:
         capped = now - getattr(s, "climb_capped", -9.0) < 0.5
         # (custom, Nov 19) the player's own way out on this map where known (vehicles.CLEARANCE_MAP extend / out_s)
         extend, out_s = (own.get("extend", PASS_EXTEND), own.get("out_s", PASS_OUT_S)) if own else (PASS_EXTEND, PASS_OUT_S)
+        if s.bomb_kept():
+            # (custom, Nov 29, the owner: "The maps that are more congested theyre pretty bad on") a kept bomb's way out
+            # is the owner's own on every map (his Boneyard passes: a median 12.7 u flat, 3.1 s pass to pass), not 22 u
+            # and 6 s; the bomb's 3.2 s recharge is over by the turn back. Live Forge World 20261129-004457: 11.4 of the
+            # 12.9 s its pilots spent opening past the bomb's 18 u were on the way out ("pass"); Breakneck
+            # 20261129-144004's opened at 3.8 u/s. Boneyard, the best bombing map, already flew 13 u / 3.5 s
+            extend, out_s = min(extend, AIR_BOMBER_EXTEND), min(out_s, AIR_BOMBER_OUT_S)
         far = flat >= extend and (h >= start_h - 1.0 or capped)
         # (custom, Nov 19) Reach: shot up by several at once, out away from them AIR_HOT_OUT s (air_hot)
         # (custom, Nov 20: not a Reach bomber, its kills first, the owner: shot at by Normal's team walking out of its
@@ -8597,6 +8641,8 @@ class Bot:
             return
         if bomb_up:
             s.bomb_aim = (now, act.yaw, act.pitch)   # (custom, Nov 25: kept through the guards, Bot.think)
+        elif s.kept_bomb_aim(now, me, tid, b, h):
+            s.bomb_aim = (now, act.yaw, act.pitch, "kept")   # (custom, Nov 29: the kept bomb's, Bot.kept_bomb_aim)
         # (custom, Nov 20) Reach's Banshee, whose bomb is its kill (every Banshee kill in tools/banshee_sim.py): in at
         # full throttle, no half-throttle first second and no AIR_RUN_SPEED governor (the owner's Halo 4 cannon dives).
         # The sim's Normal men hit a Banshee at 0-6 u/s about twice as hard per man as at 9+ u/s, and with the owner's
@@ -8635,7 +8681,10 @@ class Bot:
                 # (custom, Nov 20) a Reach bomber climbs only short of the bomb's reach; inside it the nose stays on him.
                 # Climbing inside it, the nose never came onto him: tools/banshee_sim.py, bomb ready, flown over its man
                 # 1-4 u flat and 5-7 u up, no bomb, run after run
-                and not (reach_bomber and dist(me.pos, b.pos) <= bomb_hi)):
+                # (custom, Nov 29) a kept bomb's reach is the snap's 18 u (air_snap_bomb), not AIR_BOMBER_DROP_R: live
+                # Breakneck 20261129-144004, bot 7 climbed at 11-18 u with its yaw on him, the view 35 deg over his
+                # feet, on all 123 of its "climbing over him" rows the snap could have bombed from
+                and not (reach_bomber and dist(me.pos, b.pos) <= (REACH_BOMB_R[1] if s.bomb_kept() else bomb_hi))):
             up = math.atan2(b.pos.z + REACH_BOMB_OVER - me.pos.z, max(flat, 1.0))
             act.pitch = max(act.pitch, min(0.35, up + 0.05))
             s.note("air: bomb ready, climbing over him")
@@ -8934,6 +8983,25 @@ class Bot:
             s.rod = None
         elif k >= back:
             act.cycle, s.rod = True, None            # back on the cannons
+
+    def kept_bomb_aim(s, now, me, tid, b, h):
+        """(custom, Nov 29, the owner: "Bots arent using the banshee bomb anymore ... Fix it") A kept bomb ready (bomb_sel,
+        no shot under way, rod_next passed), the run on its man inside the bomb's reach (REACH_BOMB_R) with a line and
+        AIR_BOMB_HOLD_H u under it: the view the run aimed at him stays through the guards (Bot.think, as bomb_up's does
+        for a bomb being selected), AIR_BOMB_AIM_KEEP_S at most a man, then the guards win AIR_BOMB_AIM_REST s at least.
+        Live Breakneck 20261129-144004: with the man at 6-18 u the view was off him 13 s of bot 7's ride and 6 s of bot 6's,
+        turned by "wall ahead" / "too near something" after the run aimed it; the guard on the nose covered only rod "to",
+        which a kept bomb never has, so air_snap_bomb's view check failed with no note (5 bombs in 148 s of flying)."""
+        if not (s.bomb_kept() and getattr(s, "bomb_sel", None) is not None and getattr(s, "rod", None) is None
+                and now >= getattr(s, "rod_next", 0.0) and isinstance(tid, int) and h >= AIR_BOMB_HOLD_H):
+            return False
+        lo, hi = REACH_BOMB_R
+        if not lo <= dist(me.pos, b.pos) <= hi or not s.air_line_clear(now, me, b.pos):
+            return False
+        on = getattr(s, "bomb_aim_on", None)
+        if on is None or on[0] != tid or now - on[1] > AIR_BOMB_AIM_KEEP_S + AIR_BOMB_AIM_REST:
+            on = s.bomb_aim_on = (tid, now)
+        return now - on[1] <= AIR_BOMB_AIM_KEEP_S
 
     def bomb_kept(s):
         """(custom, Nov 25) A Reach Banshee's pilot that keeps its bomb selected (fuel_rod): the cycle decoded."""
@@ -12688,7 +12756,7 @@ class Bot:
             to, la = k.get("take_off"), k.get("land")
             if not (k.get("ride") and to and la):
                 continue
-            air = float(k.get("air_s") or 2.0) if k.get("launch") else None
+            air = float(k.get("flight_s") or k.get("air_s") or 2.0) if k.get("launch") else None   # (cannon_of)
             base = None if air is not None else s.lift_near(to[0], to[1])
             if air is None and (base is None or not up or la[2] - to[2] < LIFT_UP):
                 continue                             # (no lift by it, or no trip up)
@@ -12732,7 +12800,7 @@ class Bot:
         (maps.owner_ride_links: flagged launch), or None: another jump."""
         C = getattr(s, "_cannons", None)
         if C is None:
-            C = s._cannons = [(k["take_off"], k["land"], float(k.get("air_s") or 2.0))
+            C = s._cannons = [(k["take_off"], k["land"], float(k.get("flight_s") or k.get("air_s") or 2.0))
                               for _, _, k, _ in getattr(s.T(), "hjumps", ()) if k.get("launch")]
         for to, ld, t in C:
             if math.hypot(to[0] - j.sx, to[1] - j.sy) < 0.05 and math.hypot(ld[0] - j.x, ld[1] - j.y) < 0.05:

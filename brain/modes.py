@@ -243,6 +243,7 @@ class Watch:
         s.zombie_tag, s.infected_ids = None, {}    # Halo 3 Infection (split_infected)
         s.objs, s.game, s.race, s.race_score = objs, game, None, None   # Race (race_update)
         s.terr_style, s.terr_lock, s.round_total = None, False, None    # Territories' rules (set_territory_rules)
+        s.round_base = None               # (custom, Nov 28) each team's score as this round began (territory_round)
 
     def set_territory_rules(s, rules):
         """(custom, Nov 13, owner: "make the distinction" between Land Grab and Territories) The variant's Territories
@@ -258,7 +259,11 @@ class Watch:
         taken off the map: live 229.7 s, all 8 of 8, and at the match's end) or, while the score is read (a limit read,
         score_read), by the teams' total score falling (each round starts 0-0). Live Powerhouse Land Grab
         20261113-222752: round 2 began at 230 s with round 1's owners kept, so one team guarded zones that were neutral
-        and the other attacked them; from round 2 on the score read failed (0-0, no limit, no clock)."""
+        and the other attacked them; from round 2 on the score read failed (0-0, no limit, no clock).
+        (custom, Nov 28) Each round keeps the score it began with (round_base): live Breakneck Land Grab
+        20261128-224741 read 1-3 from round 1's end to the match's end; at round 2 that old 1-3 handed out four zones in
+        8 s to whoever stood nearest (lock_from_score), and with the score "read" the 30 s rule was off, so the zone his
+        team took at 365 s stayed neutral to the brain and two to six of his bots stood on it for 210 s to take it."""
         new = bool(snap.players) and not any(p.alive for p in snap.players)
         total = sum(int(v or 0) for v in (snap.score or {}).values())
         if s.score_read(snap):
@@ -267,6 +272,17 @@ class Watch:
         if new:
             s.owner.clear()
             s.held.clear()
+            s.round_base = {int(k): int(v or 0) for k, v in (snap.score or {}).items()}
+
+    def round_scored(s, snap):
+        """(custom, Nov 28) Each team's score this round: the read less round_base (the match's start: 0-0)."""
+        base = getattr(s, "round_base", None) or {}
+        return {int(k): int(v or 0) - base.get(int(k), 0) for k, v in (snap.score or {}).items()}
+
+    def round_score_moved(s, snap):
+        """(custom, Nov 28) The score read has changed since this round began: only then does Capture Lock go by the
+        score (a read stuck on an old round's score, as Breakneck's was, leaves the 30 s rule on)."""
+        return s.score_read(snap) and any(v != 0 for v in s.round_scored(snap).values())
 
     @staticmethod
     def score_read(snap):
@@ -279,9 +295,8 @@ class Watch:
         it owns here: its zones are the ones it holds alone now (longest first), then those its men stand nearest
         (within 2 u of the edge). Live Powerhouse: the game had 4-1 (all five taken) at 224 s while the 30 s rule had
         found 2."""
-        for team, v in (snap.score or {}).items():
-            team = int(team)
-            missing = int(v or 0) - sum(1 for o in s.owner.values() if o == team)
+        for team, v in s.round_scored(snap).items():      # (custom, Nov 28: this round's, round_base)
+            missing = v - sum(1 for o in s.owner.values() if o == team)
             if missing <= 0:
                 continue
             free = [k for k in range(len(zones)) if s.owner.get(k, -1) == -1]
@@ -529,9 +544,9 @@ class Watch:
             out = []
             # Capture Lock with the score read: the score says when a zone is taken, the 30 s guess does not (the game's
             # capture runs faster with more men in it)
-            by_score = s.mode == "territories" and s.terr_lock and s.score_read(snap)
             if s.mode == "territories":
-                s.territory_round(snap)
+                s.territory_round(snap)          # (first: a new round's own score below)
+            by_score = s.mode == "territories" and s.terr_lock and s.round_score_moved(snap)
             for k, (pos, r, _) in enumerate(zones):
                 teams = {p.team for p in alive if dist(p.pos, pos) <= r + 0.3 and abs(p.pos.z - pos.z) < 2.5}
                 if s.mode == "territories":

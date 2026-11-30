@@ -387,6 +387,12 @@ REACH_SEATS = {"warthog": dict(passenger=(1,), turret=True), "rwarthog": dict(pa
 # ... and its boarding seats (reach_seats.json: the seats flagged "boarding seat"), where a boarder of an enemy's vehicle
 # asks to go: live (Breakpoint 20261103-181702, bot 1) Use with the driver's seat asked 3 s beside an enemy Wraith never
 # took. The gun riding on a Warthog / Falcon has its own (seat 1 of the gun)
+# (custom, Nov 29, the owner: "My last breakpoint game the wraith wasnt being used") how near the middle a bot presses
+# Use for an empty Reach vehicle, where it is not the 2.2 u of every other one (Bot.plan, the "vehicle" goal). Live
+# Breakpoint 20261129-151502: every bot sent to the Wraith stopped 2.56-2.6 u from its middle, beside the hull (the owner
+# walked up onto it 3.4 u out), never pressed and gave up after 6 s (vehicle_stalled); the second Wraith stood empty 147
+# s and no bot got in. One that came within 2.25 u got in at once: native seats the nearest vehicle within 3 u across
+REACH_PRESS_R = {"wraith": 2.9}
 REACH_BOARD = {"warthog": (2, 3), "rwarthog": (2, 3), "gauss": (2, 3), "mongoose": (2, 3), "scorpion": (5, 6, 7),
                "ghost": (1, 2, 3), "wraith": (1, 2, 3), "revenant": (2, 3), "banshee": (1, 2), "falcon": (6, 7)}
 

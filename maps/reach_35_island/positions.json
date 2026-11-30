@@ -61,14 +61,14 @@
  },
  {
   "pos": [
-   -171.25,
-   -393.0,
+   -169.0,
+   -391.5,
    -24.3
   ],
   "score": 1.0,
-  "sees": 3,
+  "sees": 7,
   "height": 34.6,
-  "duck": true,
+  "duck": false,
   "owner": true
  },
  {

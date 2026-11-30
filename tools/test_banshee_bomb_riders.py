@@ -115,6 +115,45 @@ class BombHeldTests(unittest.TestCase):
         self.assertIsNone(getattr(b2, "rod", None))
 
 
+class KeptViewTests(unittest.TestCase):
+    """(custom, Nov 29) Live Breakneck 20261129-144004: the kept bomb ready, the man at 6-18 u, the view turned off him by
+    the wall / near guards after the run aimed it (13 s of bot 7's ride, 6 s of bot 6's): bomb_aim held it only for a
+    bomb being selected (rod "to"), never for the kept one."""
+
+    def ride(self, foe_x, now=50.0, sel=45.0):
+        b, me, snap, act = setup(Vec(foe_x, 0.0, 0.0))
+        me.yaw = math.pi
+        b.air_terrain = lambda: b._terrain
+        b.air_line_clear = lambda *a: True
+        b.seat_since, b.bomb_sel = 40.0, sel
+        b.air_run, b.rod, b.rod_next = ["in", 1, now - 2.0, math.pi], None, 0.0
+        from brain.bot import Belief
+        bel = Belief(Vec(foe_x, 0.0, 0.0), Vec(), now, True, "eyes")
+        b.per.beliefs[1] = bel
+        act.yaw, act.pitch = angles_to(me.pos, bel.pos)
+        b.air_pass(now, me, 1, bel, bel.pos, act, banshee())
+        return b, me, act
+
+    def test_held_in_reach(self):
+        b, me, act = self.ride(-10.0)                            # 13.5 u
+        self.assertEqual(b.bomb_aim[0], 50.0)
+        self.assertEqual(b.bomb_aim[3], "kept")
+
+    def test_not_past_reach_or_unselected(self):
+        b, me, act = self.ride(-20.0)                            # 21.9 u
+        self.assertNotEqual(getattr(b, "bomb_aim", (None,))[0], 50.0)
+        b, me, act = self.ride(-10.0, sel=None)                  # (not selected yet)
+        self.assertNotEqual(getattr(b, "bomb_aim", (None,))[0], 50.0)
+
+    def test_a_second_at_most_then_the_guards(self):
+        b, me, act = self.ride(-10.0)
+        self.assertTrue(b.kept_bomb_aim(50.9, me, 1, b.per.beliefs[1], 9.0))
+        self.assertFalse(b.kept_bomb_aim(51.2, me, 1, b.per.beliefs[1], 9.0))      # past AIR_BOMB_AIM_KEEP_S
+        self.assertFalse(b.kept_bomb_aim(52.4, me, 1, b.per.beliefs[1], 9.0))      # resting
+        self.assertTrue(b.kept_bomb_aim(52.6, me, 1, b.per.beliefs[1], 9.0))       # a new window
+        self.assertFalse(b.kept_bomb_aim(52.7, me, 1, b.per.beliefs[1], 3.0))      # under AIR_BOMB_HOLD_H
+
+
 class NoBoostNearTests(unittest.TestCase):
     """(custom, Nov 25) Live Spire 20261125-193322: the boost let off 0.03 s before the bomb's press on 9 of 15 bombs,
     none of those a kill."""
@@ -169,16 +208,15 @@ class BombKeptTests(unittest.TestCase):
         self.aim_on(b, me, act, snap)
         self.assertFalse(act.fire)
 
-    def test_the_aim_held_on_him_half_a_second_first(self):
-        """(Nov 26, live Boneyard 20:03 + 20:29) Bombs under 0.5 s on him killed 2 of 18, 0.5 s or more 7 of 11."""
+    def test_no_settling_wait_with_the_nose_on_him(self):
+        """(custom, Nov 29, the owner: "Why do they hesitate") The Nov 26 0.5 s settle is out: live Breakneck
+        20261129-144004 had the view on a man in reach 0.27-0.47 s at a time, and 10 of 15 such looks went unbombed."""
         b, me, snap, act = setup(Vec(-12.0, 0.0, 0.0))
         b.seat_since, b.bomb_sel = 40.0, 45.0
         self.nose_on(snap, me, Vec(-12.0, 0.0, 0.0))
-        self.aim_on(b, me, act, snap, secs=0.4)
-        self.assertFalse(act.fire)
-        self.assertIn("air: bomb held, the aim settling on him", b.notes)
-        self.aim_on(b, me, act, snap, t0=50.5, secs=0.2)
+        b.air_snap_bomb(50.0, me, act, snap)                     # the first tick on him
         self.assertTrue(act.fire)
+        self.assertNotIn("air: bomb held, the aim settling on him", b.notes)
 
     def test_the_nose_off_him_holds_it(self):
         """(Nov 26) Bot.bomb_release: the view on his feet but the craft's nose ~0.7 rad off him to the side: no bomb
@@ -198,15 +236,67 @@ class BombKeptTests(unittest.TestCase):
         self.aim_on(b, me, act, snap)
         self.assertTrue(act.fire)
 
-    def test_held_until_the_nose_is_within_5_deg(self):
+    @staticmethod
+    def nose_off(snap, deg):
+        a = math.pi + math.radians(deg)
+        snap.vehicles[0]["fwd"] = (0.94 * math.cos(a), 0.94 * math.sin(a), -0.34)
+
+    @staticmethod
+    def on_run(deg):
+        """15 u from him (the view ~39 deg down), the run diving on him, the nose deg off him left/right."""
+        b, me, snap, act = setup(Vec(-12.0, 0.0, 0.0))
+        b.seat_since, b.bomb_sel = 40.0, 45.0
+        b.air_run = ["in", 1, 49.0, math.pi]
+        BombKeptTests.nose_off(snap, deg)
+        return b, me, snap, act
+
+    @staticmethod
+    def fired_at(b, me, act, snap, t0=50.0, secs=1.5, kept_from=None):
+        """The view on him from t0, 0.1 s a tick; kept_from: the view kept through the guards from then
+        (Bot.kept_bomb_aim's bomb_aim). Returns the tick it bombed, or None."""
+        t = t0
+        while t <= t0 + secs + 1e-9:
+            b.per.clear_at[1] = b.per.last_seen[1] = t
+            if kept_from is not None:
+                b.bomb_aim, b.bomb_aim_on = (t, act.yaw, act.pitch, "kept"), (1, kept_from)
+            b.air_snap_bomb(t, me, act, snap)
+            if act.fire:
+                return round(t, 2)
+            t += 0.1
+        return None
+
+    def test_the_nose_within_5_deg_bombs_at_once(self):
         """(Nov 26, live Boneyard 20:03) The nose under 5 deg off him killed 5 of 6 bombs, 5-15 deg 0 of 5."""
-        for deg, want in ((8.0, False), (3.0, True)):
-            b, me, snap, act = setup(Vec(-12.0, 0.0, 0.0))
-            b.seat_since, b.bomb_sel = 40.0, 45.0
-            a = math.pi + math.radians(deg)
-            snap.vehicles[0]["fwd"] = (0.94 * math.cos(a), 0.94 * math.sin(a), -0.34)
-            self.aim_on(b, me, act, snap, secs=1.3)              # (past the old 1 s "near him" fallback too)
-            self.assertEqual(act.fire, want, deg)
+        b, me, snap, act = self.on_run(3.0)
+        self.assertEqual(self.fired_at(b, me, act, snap), 50.0)
+
+    def test_past_5_deg_it_waits_then_bombs_at_the_looks_last_chance(self):
+        """(custom, Nov 29, the owner: "keep the 5 degree rule, but make it to where they shoot anyway") Past 5 deg the
+        bomb waits, then goes at the look's last chance with the nose within r (11 deg at 15 u, scaled by cos(pitch))."""
+        b, me, snap, act = self.on_run(8.0)                      # (8 deg: 6 deg scaled, inside r)
+        when = self.fired_at(b, me, act, snap)
+        self.assertEqual(when, 50.0 + B.AIR_REL_LAST_S)          # a short look (the view not kept): 0.3 s
+        self.assertIn("air: bomb held, the nose not on him yet", b.notes)
+        self.assertIn("air: bomb, last chance: a short look", b.notes)
+        b, me, snap, act = self.on_run(8.0)                      # the view kept through the guards: its whole look
+        when = self.fired_at(b, me, act, snap, kept_from=50.0)
+        self.assertEqual(B.AIR_BOMB_AIM_KEEP_S - B.AIR_REL_LAST_EARLY, 0.85)
+        self.assertEqual(when, 50.9)                             # (the first 0.1 s tick from 0.85 s on)
+        self.assertIn("air: bomb, last chance: the held look ends", b.notes)
+
+    def test_a_man_the_run_is_not_on_is_bombed_at_once(self):
+        """(custom, Nov 29) Under the view with the run not on him (its view moves on): its last chance is now."""
+        b, me, snap, act = self.on_run(8.0)
+        b.air_run = None
+        self.assertEqual(self.fired_at(b, me, act, snap), 50.0)
+        self.assertIn("air: bomb, last chance: he leaves the line", b.notes)
+
+    def test_far_off_only_after_a_second_and_never_past_17_deg(self):
+        b, me, snap, act = self.on_run(20.0)                     # (16 deg scaled: past r, inside AIR_REL_NOSE_LOOSE)
+        self.assertEqual(self.fired_at(b, me, act, snap), 50.0 + B.AIR_REL_HOLD_MAX)
+        self.assertIn("air: bomb, last chance: a second on him", b.notes)
+        b, me, snap, act = self.on_run(30.0)                     # (23 deg scaled: held)
+        self.assertIsNone(self.fired_at(b, me, act, snap))
 
     def test_the_lead_is_his_walk_over_the_bombs_flight(self):
         """(Nov 26) Bot.bomb_lead: the owner's 12 bomb kills led the man a median 0.59 s of his walk (the bomb's flight)."""

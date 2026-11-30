@@ -1599,6 +1599,18 @@ class LiveReach(LiveH3):
             name = s._own_name(tag, "vehicles")
             if name:
                 s._names[tag] = name
+        else:
+            # (custom, Nov 28) a placement's name against the tag's own, told once a tag: live Breakneck 20261128-224741,
+            # the variant's Banshee read "revenant" (maps/_shapes/reach_palettes.json had its palette entries 55 and 58
+            # swapped), so its pilots never flew or bombed. A line here names a palette entry to check
+            try:
+                from .vehicles import kind_of
+                own = s._own_name(tag, "vehicles")
+                if own and kind_of(own) and kind_of(own) != kind_of(s._names[tag]):
+                    print(f"vehicle name check: placed as {s._names[tag]!r}, its own tag reads {own!r} "
+                          f"at {tuple(round(c, 1) for c in pos)}", flush=True)
+            except Exception:
+                pass
 
     def objects(s, types=None):
         ents, mx, _ = s._array(0x10)

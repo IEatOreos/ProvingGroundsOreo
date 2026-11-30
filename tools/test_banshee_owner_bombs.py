@@ -54,10 +54,24 @@ class RangeTests(unittest.TestCase):
 
 class DiveTests(unittest.TestCase):
     def test_low_with_the_bomb_ready_it_climbs_over_him(self):
-        b, act = run("reach_test", Vec(14.0, 0, 3.0))
+        b, act = run("reach_test", Vec(19.0, 0, 3.0))               # 19.2 u: past a kept bomb's 18 u
         self.assertGreater(act.pitch, 0.0)
         self.assertIn("air: bomb ready, climbing over him", b.notes)
         self.assertIsNone(getattr(b, "rod", None))                  # (no bomb while climbing: the nose is off him)
+
+    def test_a_kept_bomb_in_reach_keeps_the_nose_on_him(self):
+        """(custom, Nov 29) Live Breakneck 20261129-144004: bot 7 climbed at 11-18 u (the old AIR_BOMBER_DROP_R cut-off)
+        with the view 35 deg over his feet, where its kept bomb could go."""
+        b, act = run("reach_test", Vec(14.0, 0, 3.0))               # 14.3 u
+        self.assertLess(act.pitch, 0.0)
+        self.assertNotIn("air: bomb ready, climbing over him", b.notes)
+        b, me = pilot("reach_test", Vec(14.0, 0, 3.0))              # cycled (not kept): the old 11 u cut-off
+        b.can_cycle = False
+        b.air_run, b.rod_next = ["in", 1, 48.0, math.pi], 49.0
+        ya, pa = angles_to(me.pos + Vec(0, 0, 0.6), Vec(0, 0, 0))
+        act = Act(ya, pa)
+        b.air_pass(50.0, me, 1, Belief(Vec(0, 0, 0), Vec(), 50.0, True, "eyes"), Vec(0, 0, 0), act)
+        self.assertIn("air: bomb ready, climbing over him", b.notes)
 
     def test_not_without_a_bomb_ready_or_in_halo4(self):
         self.assertLess(run("reach_test", Vec(14.0, 0, 3.0), ready=False)[1].pitch, 0.0)

@@ -127,6 +127,35 @@ class Ownership(unittest.TestCase):
         w.update(None, s, 310.0)
         self.assertEqual(s.obj_zones[2][2], 1)
 
+    def round_two(self, score):
+        """Round 1 scored 1-3 (zones 0, 2, 3, 4), then everyone off the map: round 2 begins with the read at score."""
+        w = watch(LAND_GRAB)
+        s = snap({0: 1, 1: 3}, [(1, ZONES[0]), (1, ZONES[2]), (1, ZONES[3]), (0, ZONES[4])])
+        w.update(None, s, 300.0)
+        self.assertEqual(sorted(o for _, _, o in s.obj_zones), [-1, 0, 1, 1, 1])
+        s = snap(score, [(0, ZONES[0]), (1, ZONES[1])])
+        for p in s.players:
+            p.alive = False
+        w.update(None, s, 321.0)
+        return w
+
+    def test_a_stuck_score_hands_out_nothing_next_round(self):
+        """(custom, Nov 28) Live Breakneck 20261128-224741: the read stayed 1-3 all of round 2. Its men by zones at the
+        round's start are not given them, and the zone his team holds 30 s alone is theirs (it stayed neutral 210 s)."""
+        w = self.round_two({0: 1, 1: 3})
+        s = snap({0: 1, 1: 3}, [(1, ZONES[2]), (0, ZONES[4] + Vec(4, 0, 0)), (1, ZONES[1] + Vec(4, 0, 0))])
+        w.update(None, s, 335.0)
+        self.assertEqual([o for _, _, o in s.obj_zones], [-1] * 5)   # (the old 1-3 gave four zones in 8 s)
+        w.update(None, s, 366.0)
+        self.assertEqual([o for _, _, o in s.obj_zones], [-1, -1, 1, -1, -1])
+
+    def test_a_score_counting_on_across_rounds(self):
+        """(custom, Nov 28) A score that adds up over the rounds: round 2's own points (1-4 from 1-3) take its zones."""
+        w = self.round_two({0: 1, 1: 3})
+        s = snap({0: 1, 1: 4}, [(1, ZONES[2]), (0, ZONES[4] + Vec(9, 0, 0))])
+        w.update(None, s, 340.0)
+        self.assertEqual([o for _, _, o in s.obj_zones], [-1, -1, 1, -1, -1])
+
     def test_without_rules_as_before(self):
         w = watch(None)
         s = snap({0: 3, 1: 0}, [(0, ZONES[0])])

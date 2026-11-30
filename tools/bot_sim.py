@@ -74,6 +74,16 @@ MAP_FILES = {
     "Pinnacle": ("reach_forge_halo", "hr_forgeWorld_pinnacle.mvar", 24),
     "The Cage": ("reach_forge_halo", "hr_forgeWorld_theCage.mvar", 25),
     "Utopie": ("reach_forge_halo", "Utopie.mvar", None),    # (the owner's own Forge map, LocalFiles\...\Map)
+    # (Nov 29) the owner's own Forge maps in 8v8, by their files in LocalFiles\...\Map (titles read from each file)
+    "Trident S2.0": ("reach_forge_halo", "a2b146e1-85a8-42b5-b04d-afb0df2fc050.mvar", None),
+    "Relic": ("reach_forge_halo", "a4484cb6-53fe-4dff-ae67-2a6f826766a1.mvar", None),
+    "Renegade v3": ("reach_forge_halo", "ae4cf6bd-7a0f-49ea-ab4e-a664eea31879.mvar", None),
+    "Brick": ("reach_forge_halo", "Brick.mvar", None),
+    "Delta Facility": ("reach_forge_halo", "Delta_Facility.mvar", None),
+    "Refinery": ("reach_forge_halo", "dfe0b694-89e1-4b2c-b429-695a4dee41ed.mvar", None),
+    "Mt. Lam Lam": ("reach_forge_halo", "Mt._Lam_Lam.mvar", None),
+    "Rasu": ("reach_forge_halo", "Rasu.mvar", None),
+    "Wayont": ("reach_forge_halo", "Wayont.mvar", None),
     "Beaver Creek": ("reach_cex_beaver_creek", "beaver_creek_cl_031.mvar", None),
     "Damnation": ("reach_cex_damnation", "damnation_cl_031.mvar", None),
     "Hang 'Em High": ("reach_cex_hangemhigh", "hang_em_high_cl_031.mvar", None),
