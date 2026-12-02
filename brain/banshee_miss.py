@@ -42,17 +42,56 @@ def flipping(bot, now, v):
     return now - seen.get(v.get("handle"), -99.0) <= FLIP_HOLD
 
 
-def target_banshee(bot, snap):
-    """(the man it shoots at, his Banshee's row) when that man flies a Banshee, else None."""
-    part = getattr(bot, "shot_part", None)
-    tid = part[0] if part is not None else (bot.goal[1] if bot.goal[0] == "fight" else None)
-    e = snap.player(tid) if isinstance(tid, int) else None
+AIMED_R = 2.5      # u: (custom, Dec 2) a press whose aim line passes this near a flown Banshee's middle is at it
+
+
+def flown_banshee(e, snap):
+    """(e, his Banshee's row) when e is alive and flying a Banshee, else None."""
     if e is None or not e.alive or e.vehicle in (None, -1):
         return None
     v = next((x for x in (getattr(snap, "vehicles", None) or ()) if x.get("handle") == e.vehicle), None)
     if v is None or vehicles.kind_of(v.get("kind", "")) != "banshee":
         return None
     return e, v
+
+
+def aimed_banshee(me, snap, act):
+    """(custom, Dec 2) The enemy-flown Banshee this press's aim line (act's yaw and pitch from the eye) passes within
+    AIMED_R of, ahead of the eye, the nearest; (pilot, row) or None."""
+    o = eye(me)
+    cp = math.cos(act.pitch)
+    d = (cp * math.cos(act.yaw), cp * math.sin(act.yaw), math.sin(act.pitch))
+    best = None
+    for e in snap.players:
+        if e.team == me.team:
+            continue
+        got = flown_banshee(e, snap)
+        if got is None:
+            continue
+        q = got[1].get("pos")
+        c = q if isinstance(q, Vec) else Vec(*q[:3])
+        w = (c.x - o.x, c.y - o.y, c.z - o.z)
+        along = w[0] * d[0] + w[1] * d[1] + w[2] * d[2]
+        if along <= 0.0:
+            continue
+        perp = math.sqrt(max(0.0, w[0] * w[0] + w[1] * w[1] + w[2] * w[2] - along * along))
+        if perp <= AIMED_R and (best is None or along < best[0]):
+            best = (along, got)
+    return best[1] if best else None
+
+
+def target_banshee(bot, snap, me=None, act=None):
+    """(the man it shoots at, his Banshee's row) when that man flies a Banshee, else None. (custom, Dec 2) Its shot
+    part's man or its fight goal's; else, given me and act, the flown Banshee its aim line passes (aimed_banshee): live
+    Renegade 20261201-195932 and Forge World 20261129-004457 / 20261201-203310, about a quarter of the DMR presses at a
+    Banshee pilot came under another goal (objective, item, hunt, hold, retreat, vehicle, patrol, roam), Normal's all
+    34, and none of them could miss."""
+    part = getattr(bot, "shot_part", None)
+    tid = part[0] if part is not None else (bot.goal[1] if bot.goal[0] == "fight" else None)
+    got = flown_banshee(snap.player(tid) if isinstance(tid, int) else None, snap)
+    if got is None and me is not None and act is not None:
+        got = aimed_banshee(me, snap, act)
+    return got
 
 
 def miss_point(me, c, rng):
@@ -78,7 +117,7 @@ def apply(bot, now, me, snap, act):
     key = tier_key(bot.p)
     if key not in MISS or me.weapon != "dmr" or me.vehicle not in (None, -1):
         return False
-    got = target_banshee(bot, snap)
+    got = target_banshee(bot, snap, me, act)
     if got is None:
         return False
     e, v = got

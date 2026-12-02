@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Every bot DMR shot at a Banshee pilot can miss, whatever the bot's goal, 2026-12-02
+
+Found while measuring Banshee deaths (Dec 2). In `brain/banshee_miss.py`, `target_banshee` named the man a press was at only by the bot's shot part or a "fight" goal.
+
+**Why:** in live Renegade `20261201-195932` and Forge World `20261129-004457` / `20261201-203310`, about a quarter of the DMR presses at a Banshee pilot came under another goal (objective, item, hunt, hold, retreat, vehicle, patrol, roam), and none of them could miss. Normal's 34 presses were all of that kind.
+- On "fight" presses, the rates matched the owner's numbers: Easy 51% (set 50%), Heroic 27% (25%), Tactician 13% (15%).
+- A wide shot really misses. When no other shot came within a moment, 0 of 91 wide shots were followed by damage to the craft, against 55% of normal shots. The aim passed a median 1.6 u off its middle.
+
+**Change (`brain/banshee_miss.py`):** when neither the shot part nor a fight goal names the man, the press's aim line finds him (`aimed_banshee`): the enemy-flown Banshee whose middle it passes within `AIMED_R` 2.5 u, ahead of the eye, the nearest. `apply` passes the bot's view and the press. The miss chances, the flip window and the miss point are unchanged.
+
+**Validation:**
+- New `tools/test_banshee_miss_any_goal.py` (3 tests):
+  - Normal rolls 35% under objective, item, hunt, retreat and patrol goals; Easy 50%; Demon none (it misses only on flips, as before);
+  - a press 10 deg off, or at our own Banshee, never;
+  - the aim line finds the Banshee, and not behind the eye.
+- `tools/test_banshee_miss.py` (5) unchanged and passing. Full suite: 2055 tests, with the same 2 `test_layout_lifts.py` failures as before. **Untested in game.**
+
 ### Banshee bombs: a steady look first, and true speeds for the "too fast" hold and the lead, 2026-12-01
 
 The owner, after Renegade (`trace_reach_forge_halo_20261201-195932`, MS3S and Mikefoolery flying): "THey did shoot more so that is a positive, but they seemed to miss more also."
