@@ -208,15 +208,36 @@ class BombKeptTests(unittest.TestCase):
         self.aim_on(b, me, act, snap)
         self.assertFalse(act.fire)
 
-    def test_no_settling_wait_with_the_nose_on_him(self):
-        """(custom, Nov 29, the owner: "Why do they hesitate") The Nov 26 0.5 s settle is out: live Breakneck
-        20261129-144004 had the view on a man in reach 0.27-0.47 s at a time, and 10 of 15 such looks went unbombed."""
+    def test_a_quarter_second_settle_with_the_nose_on_him(self):
+        """(custom, Nov 29, the owner: "Why do they hesitate") The Nov 26 0.5 s settle came out (live Breakneck
+        20261129-144004: looks of 0.27-0.47 s); (Dec 1, "they seemed to miss more") AIR_REL_SETTLE_S 0.25 s is back: 73
+        live bombs, on him under 0.25 s 0 kills of 13, 0.25 s or more 19 of 60."""
         b, me, snap, act = setup(Vec(-12.0, 0.0, 0.0))
         b.seat_since, b.bomb_sel = 40.0, 45.0
         self.nose_on(snap, me, Vec(-12.0, 0.0, 0.0))
-        b.air_snap_bomb(50.0, me, act, snap)                     # the first tick on him
+        b.air_snap_bomb(50.0, me, act, snap)                     # the first tick on him: held
+        self.assertFalse(act.fire)
+        self.assertIn("air: bomb held, the aim settling on him", b.notes)
+        self.aim_on(b, me, act, snap, t0=50.1, secs=0.3)
         self.assertTrue(act.fire)
-        self.assertNotIn("air: bomb held, the aim settling on him", b.notes)
+
+    def test_a_swinging_view_holds_it(self):
+        """(custom, Dec 1) The view turning AIR_REL_TURN_MAX (60 deg/s) or more: held, until AIR_REL_HOLD_MAX on him
+        (73 live bombs replayed: with the settle it drops 15 bombs and no kill)."""
+        self.assertAlmostEqual(math.degrees(B.AIR_REL_TURN_MAX), 60.0)
+        b, me, snap, act = setup(Vec(-12.0, 0.0, 0.0))
+        b.seat_since, b.bomb_sel = 40.0, 45.0
+        self.nose_on(snap, me, Vec(-12.0, 0.0, 0.0))
+        b.rel_on = {1: [49.5, 49.95, None]}                      # (on him 0.5 s already)
+        ya = act.yaw
+        b.air_view_hist = [(49.8, ya - math.radians(20.0), act.pitch)]   # (20 deg in 0.2 s: 100 deg/s)
+        b.air_snap_bomb(50.0, me, act, snap)
+        self.assertFalse(act.fire)
+        self.assertIn("air: bomb held, the view still swinging", b.notes)
+        b.air_view_hist = [(49.8, ya - math.radians(2.0), act.pitch)]    # (8 deg/s)
+        b.per.clear_at[1] = b.per.last_seen[1] = 50.05
+        b.air_snap_bomb(50.05, me, act, snap)
+        self.assertTrue(act.fire)
 
     def test_the_nose_off_him_holds_it(self):
         """(Nov 26) Bot.bomb_release: the view on his feet but the craft's nose ~0.7 rad off him to the side: no bomb
@@ -224,7 +245,7 @@ class BombKeptTests(unittest.TestCase):
         b, me, snap, act = setup(Vec(-12.0, 0.0, 0.0))
         b.seat_since, b.bomb_sel = 40.0, 45.0
         snap.vehicles[0]["fwd"] = (-0.77, 0.64, -0.6)            # (~40 deg off him left/right, nose down)
-        b.air_snap_bomb(50.0, me, act, snap)
+        self.aim_on(b, me, act, snap, secs=0.6)                  # (past the Dec 1 settle)
         self.assertFalse(act.fire)
         self.assertIn("air: bomb held, the nose not on him yet", b.notes)
 
@@ -265,10 +286,11 @@ class BombKeptTests(unittest.TestCase):
             t += 0.1
         return None
 
-    def test_the_nose_within_5_deg_bombs_at_once(self):
-        """(Nov 26, live Boneyard 20:03) The nose under 5 deg off him killed 5 of 6 bombs, 5-15 deg 0 of 5."""
+    def test_the_nose_within_5_deg_bombs_once_settled(self):
+        """(Nov 26, live Boneyard 20:03) The nose under 5 deg off him killed 5 of 6 bombs, 5-15 deg 0 of 5. (Dec 1) Its
+        bomb goes after the AIR_REL_SETTLE_S look: the first 0.1 s tick from 0.25 s."""
         b, me, snap, act = self.on_run(3.0)
-        self.assertEqual(self.fired_at(b, me, act, snap), 50.0)
+        self.assertEqual(self.fired_at(b, me, act, snap), 50.3)
 
     def test_past_5_deg_it_waits_then_bombs_at_the_looks_last_chance(self):
         """(custom, Nov 29, the owner: "keep the 5 degree rule, but make it to where they shoot anyway") Past 5 deg the
@@ -276,7 +298,7 @@ class BombKeptTests(unittest.TestCase):
         b, me, snap, act = self.on_run(8.0)                      # (8 deg: 6 deg scaled, inside r)
         when = self.fired_at(b, me, act, snap)
         self.assertEqual(when, 50.0 + B.AIR_REL_LAST_S)          # a short look (the view not kept): 0.3 s
-        self.assertIn("air: bomb held, the nose not on him yet", b.notes)
+        self.assertIn("air: bomb held, the aim settling on him", b.notes)
         self.assertIn("air: bomb, last chance: a short look", b.notes)
         b, me, snap, act = self.on_run(8.0)                      # the view kept through the guards: its whole look
         when = self.fired_at(b, me, act, snap, kept_from=50.0)
@@ -284,11 +306,12 @@ class BombKeptTests(unittest.TestCase):
         self.assertEqual(when, 50.9)                             # (the first 0.1 s tick from 0.85 s on)
         self.assertIn("air: bomb, last chance: the held look ends", b.notes)
 
-    def test_a_man_the_run_is_not_on_is_bombed_at_once(self):
-        """(custom, Nov 29) Under the view with the run not on him (its view moves on): its last chance is now."""
+    def test_a_man_the_run_is_not_on_is_bombed_once_settled(self):
+        """(custom, Nov 29) Under the view with the run not on him (its view moves on): its last chance is now, after
+        the AIR_REL_SETTLE_S look (Dec 1)."""
         b, me, snap, act = self.on_run(8.0)
         b.air_run = None
-        self.assertEqual(self.fired_at(b, me, act, snap), 50.0)
+        self.assertEqual(self.fired_at(b, me, act, snap), 50.3)
         self.assertIn("air: bomb, last chance: he leaves the line", b.notes)
 
     def test_far_off_only_after_a_second_and_never_past_17_deg(self):

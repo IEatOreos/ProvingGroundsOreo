@@ -1148,6 +1148,12 @@ AIR_REL_LAST_EARLY, AIR_REL_LAST_LOOK, AIR_REL_LAST_S = 0.15, 0.3, 0.3
 # (custom, Nov 29) a kept-bomb Reach Banshee pilot's way out of a run, every map: u flat, s (Bot.air_pass; Boneyard's
 # vehicles.CLEARANCE_MAP extend / out_s, the owner's own passes there)
 AIR_BOMBER_EXTEND, AIR_BOMBER_OUT_S = 13.0, 3.5
+# (custom, Dec 1) a Reach Banshee pilot's own speed from its places over this window (s; Bot.air_vel), its history
+# started again after a gap this long (s)
+AIR_VEL_WINDOW, AIR_VEL_GAP = 0.2, 0.5
+# (custom, Dec 1) a kept bomb's steady look before it goes (Bot.bomb_release): the view on him this long (s), and turning
+# under this (rad/s over AIR_VEL_WINDOW, Bot.air_view_turn)
+AIR_REL_SETTLE_S, AIR_REL_TURN_MAX = 0.25, math.radians(60.0)
 AIR_REL_AIM_S = 0.5         # s: (Nov 26) the view on his feet this long first (Nov 29: no longer used, bomb_release)
 AIR_BOMB_LEAD_CAP = 3.0     # u: (Nov 26) a Reach bomber's lead on a walking man at most (Bot.bomb_lead)
 AIR_REL_WAIT_MAX = 0.6      # s: 15 u further off than this at the closing speed: no waiting for it
@@ -1480,6 +1486,14 @@ NOBLE_LONG_PACE = 1.2    # Noble's precision cadence past 10 u: x the paced gap 
 H4_RIDER_HEAD = 0.24     # u: a rider's head over his vehicle's origin when his seated head is not read (the Warthog driver)
 H4_RIDER_CHEST = 0.12    # u: a rider's upper chest under his head (over the Warthog's sill, 0.06)
 H4_VIEW_OVER_PLACE = 0.22   # u: on foot, the live view point over the place (its base + 0.60, the place base + 0.38)
+
+
+def game_vel(p):
+    """(custom, Dec 1) A man's velocity over the game's own time between reads (tools/live_bots.py vel_t) on foot, as
+    Noble's lead_ray reads it; the plain read (vel) took every read gap for 1/30 s: 0 on a re-read of a tick, up to 2.3x
+    after a 77 ms gap. A rider's vel_t is his biped's, which does not follow the vehicle: his vel then."""
+    vt = getattr(p, "vel_t", None)
+    return vt if vt is not None and getattr(p, "vehicle", -1) in (None, -1) else p.vel
 
 
 def lead_ray(me, target, ray, lead_s=None):
@@ -6312,18 +6326,36 @@ class Bot:
         # (c) not boosted, not too fast
         if act.fire2:
             act.fire2, act.vertical = False, 0.0              # (Bot.boost: a Reach Banshee's boost is the vertical input)
-        if me.vel.length() > AIR_REL_MAX_SPD:
+        # (custom, Dec 1) its own speed over AIR_VEL_WINDOW of its places (air_vel): me.vel took every read gap for 1/30 s.
+        # Live Renegade 20261201-195932: me.vel read over 12 u/s on 18% of its pilots' rows (0 on 3%), its places on 1%;
+        # all 70 "too fast" holds came at 3-9 u/s
+        mv, ev = s.air_vel(now, me), game_vel(e)
+        if mv.length() > AIR_REL_MAX_SPD:
             s.note("air: bomb held, too fast")
             return False
         # (a) the craft's nose on him too: left and right only. (Nov 26, live Island + 2 Boneyard traces: a Reach Banshee's
         # body sits 15-25 deg above the view at all times, the 23 bombs that went too (10 kills), so its pitch said "not
         # on him" on 1500+ ticks with a man in the bomb's reach. The bomb goes along the view; a nose climbing holds it)
         fwd = v.get("fwd") if v is not None else None
+        if fwd is not None and len(fwd) == 3 and math.atan2(fwd[2], math.hypot(fwd[0], fwd[1])) > 0.0:
+            s.note("air: bomb held, the nose climbing")
+            return False
+        # (custom, Dec 1, the owner: "THey did shoot more so that is a positive, but they seemed to miss more also") a
+        # steady look first, every way it goes (the 5 deg nose and the last chance too): the view on him AIR_REL_SETTLE_S
+        # and turning under AIR_REL_TURN_MAX (air_view_turn), unless on him AIR_REL_HOLD_MAX. 73 bombs since Nov 26
+        # (live Boneyard 20261126-200304, Forge World x3, Breakneck, Renegade 20261201-195932): on him under 0.25 s 0
+        # kills of 13, 0.25 s or more 19 of 60. Replayed over them, the settle and a 60 deg/s turn limit drop 15 bombs
+        # and no kill (a 30 deg/s limit would have dropped 2 kills). Renegade, after the Nov 29 settle came out: 9 of its
+        # 29 bombs on a look under 0.25 s, 22 of 31 hit nobody
+        if held < AIR_REL_SETTLE_S:
+            s.note("air: bomb held, the aim settling on him")
+            return False
+        turn = s.air_view_turn(now)
+        if turn is not None and turn > AIR_REL_TURN_MAX and held < AIR_REL_HOLD_MAX:
+            s.note("air: bomb held, the view still swinging")
+            return False
         if fwd is not None and len(fwd) == 3:
-            ny, np_ = math.atan2(fwd[1], fwd[0]), math.atan2(fwd[2], math.hypot(fwd[0], fwd[1]))
-            if np_ > 0.0:
-                s.note("air: bomb held, the nose climbing")
-                return False
+            ny = math.atan2(fwd[1], fwd[0])
             # (Nov 26, live Boneyard 20:03: 18 bombs; the nose under 5 deg off him left/right killed 5 of 6, 5-15 deg 0 of
             # 5, past 15 deg 1 of 8 - the view on his feet within 1 deg on nearly all) The bomb waits for the nose within
             # AIR_REL_NOSE_R, but (custom, Nov 29, the owner: "keep the 5 degree rule, but make it to where they shoot
@@ -6343,11 +6375,11 @@ class Bot:
                 s.note("air: bomb, last chance: " + why)
         # (b) nearer than the first tick at 18 u while still closing on him
         if d > AIR_REL_NEAR_R and held < AIR_REL_HOLD_MAX:
-            to, rel = e.pos - me.pos, me.vel - e.vel
+            to, rel = e.pos - me.pos, mv - ev
             closing = (rel.x * to.x + rel.y * to.y + rel.z * to.z) / max(d, 1e-6)
             if closing > AIR_REL_CLOSING_MIN:
                 t = (d - AIR_REL_NEAR_R) / closing
-                if t <= AIR_REL_WAIT_MAX and not s.bomb_leaving(me, e, t):
+                if t <= AIR_REL_WAIT_MAX and not s.bomb_leaving(me, e, t, mv, ev):
                     s.note("air: bomb held for 15 u")
                     return False
             s.note("air: bomb at 15-18 u, he leaves the line or it is at its nearest")
@@ -6363,11 +6395,12 @@ class Bot:
         if kept and now - on[1] >= AIR_BOMB_AIM_KEEP_S - AIR_REL_LAST_EARLY:
             return "the held look ends"
         lo, hi = REACH_BOMB_R
-        to, rel = e.pos - me.pos, me.vel - e.vel
+        mv, ev = s.air_vel(now, me), game_vel(e)          # (custom, Dec 1: the game-time speeds, bomb_release)
+        to, rel = e.pos - me.pos, mv - ev
         closing = (rel.x * to.x + rel.y * to.y + rel.z * to.z) / max(d, 1e-6)
         if not lo <= d - closing * AIR_REL_LAST_LOOK <= hi:
             return "he leaves its reach"
-        if s.bomb_leaving(me, e, AIR_REL_LAST_LOOK):
+        if s.bomb_leaving(me, e, AIR_REL_LAST_LOOK, mv, ev):
             return "he leaves the line"
         if held >= AIR_REL_HOLD_MAX:
             return "a second on him"
@@ -6375,14 +6408,15 @@ class Bot:
             return "a short look"
         return None
 
-    def bomb_leaving(s, me, e, t):
+    def bomb_leaving(s, me, e, t, mv=None, ev=None):
         """(custom, Nov 25) A man under the view will be out of the bomb's line t s on (bomb_release): the run is not
         diving on him (its view moves on), or at both on their way he is under the nose steeper than AIR_REL_STEEP, or the
-        level is between (Terrain.shot_los)."""
+        level is between (Terrain.shot_los). mv / ev (Dec 1): the game-time speeds (air_vel, game_vel)."""
         run = getattr(s, "air_run", None)
         if run is None or run[0] != "in" or run[1] != e.id:
             return True
-        mf, ef = me.pos + me.vel * t, e.pos + e.vel * t
+        mf = me.pos + (me.vel if mv is None else mv) * t
+        ef = e.pos + (e.vel if ev is None else ev) * t
         if math.atan2(mf.z - ef.z, max(math.hypot(ef.x - mf.x, ef.y - mf.y), 1e-6)) > AIR_REL_STEEP:
             return True
         T = s.T() if s.map is not None else None
@@ -7679,7 +7713,8 @@ class Bot:
             # Demon) is not added on top
             led = s.game == "reach" and bombing and s.reach_bomber()
             if led:
-                aim_at = s.bomb_lead(origin or eye(me), aim_at, b.vel)
+                # (custom, Dec 1) his game-time speed (game_vel), not the belief's per-read one (0 or up to 2.3x)
+                aim_at = s.bomb_lead(origin or eye(me), aim_at, game_vel(foe) if foe is not None else b.vel)
             if s.game == "h4" and not cam and v is not None:
                 # (custom: Halo 4, every tier at the wheel of a gun (a Ghost): from the seat's view, the vehicle's camera
                 # point, to the real point on him (h4_aim_point); a tank keeps its camera view (vehicles.DRIVER_VIEW))
@@ -9003,6 +9038,45 @@ class Bot:
             on = s.bomb_aim_on = (tid, now)
         return now - on[1] <= AIR_BOMB_AIM_KEEP_S
 
+    def air_vel(s, now, me):
+        """(custom, Dec 1) A Reach Banshee pilot's own velocity from its places over AIR_VEL_WINDOW (kept each tick by
+        air_snap_bomb), not me.vel: a rider's is its vehicle's move between two reads x 30 (tools/live_bots.py), 0 on a
+        re-read and up to 2.3x after a long gap. Live Renegade 20261201-195932: me.vel over 12 u/s on 18% of its pilots'
+        rows, its places on 1%. me.vel until AIR_VEL_WINDOW / 2 of places is kept."""
+        h = getattr(s, "air_vel_hist", None)
+        if h is None or (h and (now < h[-1][0] or now - h[-1][0] > AIR_VEL_GAP)):
+            h = s.air_vel_hist = []
+        if not h or h[-1][0] < now:
+            h.append((now, me.pos))
+        while len(h) > 2 and now - h[1][0] >= AIR_VEL_WINDOW:
+            h.pop(0)
+        t0, p0 = h[0]
+        if now - t0 < AIR_VEL_WINDOW * 0.5:
+            return me.vel
+        return (me.pos - p0) * (1.0 / (now - t0))
+
+    def air_view_note(s, now, act):
+        """(custom, Dec 1) A Reach Banshee pilot's view after every guard (air_snap_bomb, each tick), for air_view_turn."""
+        h = getattr(s, "air_view_hist", None)
+        if h is None or (h and (now < h[-1][0] or now - h[-1][0] > AIR_VEL_GAP)):
+            h = s.air_view_hist = []
+        if h and h[-1][0] == now:
+            h[-1] = (now, act.yaw, act.pitch)
+        else:
+            h.append((now, act.yaw, act.pitch))
+        while len(h) > 2 and now - h[1][0] >= AIR_VEL_WINDOW:
+            h.pop(0)
+
+    def air_view_turn(s, now):
+        """(custom, Dec 1) How fast the pilot's view turns (rad/s) over about AIR_VEL_WINDOW (air_view_note), or None
+        with under half that kept."""
+        h = getattr(s, "air_view_hist", None)
+        if not h or now - h[0][0] < AIR_VEL_WINDOW * 0.5:
+            return None
+        t0, y0, p0 = h[0]
+        _, y1, p1 = h[-1]
+        return math.hypot(wrap(y1 - y0), p1 - p0) / (now - t0)
+
     def bomb_kept(s):
         """(custom, Nov 25) A Reach Banshee's pilot that keeps its bomb selected (fuel_rod): the cycle decoded."""
         return s.reach_bomber() and bool(getattr(s, "can_cycle", False))
@@ -9025,7 +9099,7 @@ class Bot:
             d = dist(me.pos, e.pos)
             if not AIR_BOMB_NEAR <= d <= hi:
                 continue
-            ya, pa = angles_to(o, s.bomb_lead(o, e.pos, e.vel))
+            ya, pa = angles_to(o, s.bomb_lead(o, e.pos, game_vel(e)))
             r = math.atan2(BOMB_GUN_R, max(d, 1.0))
             if abs(wrap(ya - act.yaw)) < r and abs(pa - act.pitch) < r:
                 return True
@@ -11891,8 +11965,12 @@ class Bot:
         window; in tools/banshee_sim.py's Boneyard drills a ride spent half its time on the way out of a run (guns
         off, no bomb) and an enemy was in the open within 18 u on 17% of its ticks; the owner's bomb kills came from
         3.8-17.3 u, and his bomb-first spam was one every 3.1 s."""
-        if (s.game != "reach" or getattr(s, "seat", "driver") != "driver" or getattr(s, "rod", None) is not None
-                or now < getattr(s, "rod_next", 0.0) or not getattr(s, "can_cycle", True)):
+        if s.game != "reach" or getattr(s, "seat", "driver") != "driver":
+            return
+        mv = s.air_vel(now, me)          # (custom, Dec 1: every tick, its places kept for the speed, air_vel)
+        s.air_view_note(now, act)        # (custom, Dec 1: and its view, for the steady look, bomb_release)
+        if (getattr(s, "rod", None) is not None or now < getattr(s, "rod_next", 0.0)
+                or not getattr(s, "can_cycle", True)):
             return
         v = next((x for x in snap.vehicles if x["handle"] == me.vehicle), None)
         if v is None or vehicles.kind_of(v["kind"]) != "banshee" or now < getattr(s, "exit_until", 0.0):
@@ -11907,11 +11985,11 @@ class Bot:
             # (custom, Nov 25) selected AIR_BOMB_LEAD_S of its closing speed early, so its shot (0.25 s after the
             # press) comes inside the bomb's reach, not 3-4 u further in
             to = e.pos - me.pos
-            closing = max(0.0, (me.vel.x * to.x + me.vel.y * to.y + me.vel.z * to.z) / max(d, 1e-6))
+            closing = max(0.0, (mv.x * to.x + mv.y * to.y + mv.z * to.z) / max(d, 1e-6))
             if not lo <= d <= hi + min(AIR_BOMB_LEAD_MAX, closing * AIR_BOMB_LEAD_S) \
                     or not s.line_clear(now, me, e.id, snap):
                 continue
-            ya, pa = angles_to(o, s.bomb_lead(o, e.pos, e.vel))     # (Nov 26: where he will be when it lands)
+            ya, pa = angles_to(o, s.bomb_lead(o, e.pos, game_vel(e)))     # (Nov 26: where he will be when it lands)
             r = math.atan2(BOMB_GUN_R, max(d, 1.0))
             if abs(wrap(ya - act.yaw)) < r and abs(pa - act.pitch) < r:
                 sel = getattr(s, "bomb_sel", None) if s.bomb_kept() else None

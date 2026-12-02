@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+### Banshee bombs: a steady look first, and true speeds for the "too fast" hold and the lead, 2026-12-01
+
+The owner, after Renegade (`trace_reach_forge_halo_20261201-195932`, MS3S and Mikefoolery flying): "THey did shoot more so that is a positive, but they seemed to miss more also."
+
+**Measured (read-only, every bomb press of the 6 Banshee traces still on disk: Boneyard 20261126-200304, Forge World 20261126-225703 / -231019 / 20261129-004457, Breakneck 20261129-144004, Renegade):**
+- **Renegade's two pilots:** Mikefoolery flew 116 s, with 13 bombs and 2 kills. MS3S flew 106 s, with 13 bombs and 2 kills, one of them an enemy Banshee pilot in the air. That is 7 bombs a minute against 3.8 before and 1.1 kills a minute against 1.2, so 15% of bombs killed against 30%. Of all 31 Renegade bombs (both teams), 22 hurt nobody (an enemy near the landing point losing shield or health 0.2-1.6 s on), against 21 of 46 before.
+- **Why they missed:**
+  - On a look under 0.25 s, 0 of 13 bombs killed; from 0.25 s, 19 of 60 did. Renegade had 9 of its 29 bombs on a look under 0.25 s, against 4 of 44 before. Removing the Nov 26 0.5 s settle on Nov 29 let the 5 deg nose rule and the last chance drop the bomb on the first tick, some with the view swinging 170-440 deg/s.
+  - The kill rate on a steady look stayed at about 1 in 3. Where the view says the bomb lands, missed bombs and kills land about as near the man (median 1.2 and 1.1 u). That part is not explained by these traces.
+- **"too fast" was false:** the pilot's own speed (`me.vel`) is its vehicle's move between two reads x 30 (`tools/live_bots.py`), 0 on a re-read of a game tick and up to 2.3x after a long gap. On Renegade it read over 12 u/s on 18% of the pilots' rows, while their places said 1%. All 70 "air: bomb held, too fast" holds came at 3-9 u/s. The same per-read speed of the man fed the bomb's lead: none, or up to 2.3x (capped at 3 u).
+
+**Change (`brain/bot.py`, a Reach Banshee pilot's kept bomb only):**
+- **`Bot.bomb_release`, a steady look first:** on every way the bomb goes (5 deg nose or last chance), the view must be on him `AIR_REL_SETTLE_S` 0.25 s, and turning under `AIR_REL_TURN_MAX` 60 deg/s over 0.2 s (`Bot.air_view_turn`, from `Bot.air_view_note`), unless on him 1 s. New note: "air: bomb held, the view still swinging". The climbing-nose hold is now checked before the settle.
+  - Replayed over the 73 bombs, these checks drop 15 bombs and no kill. A 30 deg/s limit would have dropped 2 kills, so 60 deg/s was chosen.
+  - A dropped bomb is not lost: it waits for the steady look.
+- **`Bot.air_vel` (new):** the pilot's own velocity from its places over `AIR_VEL_WINDOW` 0.2 s, kept every tick by `air_snap_bomb`, restarted after a 0.5 s gap. It is used for "too fast", the closing speeds of the 15 u wait and the last chance, `bomb_leaving`'s look ahead and `air_snap_bomb`'s early selection.
+- **`game_vel` (new, module level):** a man on foot's game-time velocity (`vel_t`, as Noble's `lead_ray` reads it), or a rider's plain one. It is used for the bomb's lead in `drive`, `air_snap_bomb` and `bomb_lined`, and for his part in the closing speeds and `bomb_leaving`.
+- Unchanged: the 5 deg nose rule and its last chance, the kept view, the short way out, the lead's 3 u cap.
+
+**Validation:**
+- `tools/test_banshee_bomb_riders.py`:
+  - the settle (held on the first tick, bombs at 0.3 s);
+  - a swinging view held (100 deg/s), a steady one bombs;
+  - the 5 deg and last-chance tests now bomb after the settle.
+- New `tools/test_banshee_speed_read.py` (5 tests):
+  - own speed from places through 0 / 2.3x reads;
+  - no "too fast" hold at 7 u/s read as 16, still held at 14 u/s;
+  - a gap restarts the places;
+  - `game_vel` on foot and riding;
+  - the lead from the game-time walk.
+- Results:
+  - All 69 Banshee tests pass.
+  - Full suite: 2030 tests, with the same 2 `test_layout_lifts.py` failures as before.
+  - Import check of `brain/` passed.
+- No sim.
+- **Live check (the owner, two Forge World Renegade matches against an all-Easy team, `20261201-202804` and `-203310`):**
+  - Zorbix (Demon) had 22 bombs and 16 bomb kills in 180 s; J1BR (Demon) had 20 bombs and 12 in 155 s, then 47 bombs and 34 in 334 s. That is 7.3-8.4 bombs a minute, and about 70% of bombs killed.
+  - The view was on the man a median 1.0-1.15 s before each bomb, and turning a median 10-13 deg/s. There were no "too fast" holds.
+  - Easy bots miss half their DMR shots at a Banshee (`banshee_miss`) and move slowly, so this does not show the rate against Normal or higher.
+  - A short mixed-team match just before (`20261201-202547`): Mercy (Noble) had 5 bombs and 3 kills.
+
 ### Banshee pilots turn back after a short way out on every map, as on Boneyard, 2026-11-29
 
 The owner: "Whatever you think could help, The maps that are more congested theyre pretty bad on."
