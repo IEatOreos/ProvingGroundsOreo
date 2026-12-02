@@ -79,7 +79,7 @@ class SpeedReadTests(unittest.TestCase):
         foe = snap.player(1)
         foe.vel, foe.vel_t = Vec(0.0, 4.6, 0.0), Vec(0.0, 2.0, 0.0)     # (a 77 ms read gap: 2.3x his walk)
         o = me.pos + Vec(0, 0, 0.62)
-        t = math.dist((o.x, o.y, o.z), (foe.pos.x, foe.pos.y, foe.pos.z)) / B.REACH_BOMB_SPEED + 0.05
+        t = math.dist((o.x, o.y, o.z), (foe.pos.x, foe.pos.y, foe.pos.z)) / B.Bot.bomb_speed(0.0) + 0.05
         led = b.bomb_lead(o, foe.pos, game_vel(foe))
         self.assertAlmostEqual(led.y, 2.0 * t, places=6)          # (1.6 u, not the 3 u cap the read gives)
 

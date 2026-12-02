@@ -38,6 +38,8 @@ enum : uint32_t {
                                 // Decoded table only (hb_apply_buttons): no build needed for it to reach the game
     HB_TARGET_SHIFT = 24,       // bits 24-28: the player index + 1 a sword / hammer / melee press locks onto (0 none): the
                                 // red reticle's target the game's lunge needs in the action (hb_target; issue #3)
+    HB_BTN_TRICK = 1u << 29,    // (custom, Dec 2) an aircraft's trick (Reach's Banshee: +0x08 bit 20, maps/_inputs/reach.json
+                                // "trick"). Decoded table only (hb_apply_buttons): no build needed for it to reach the game
 };
 static inline int hb_target(uint32_t buttons) { return (int)((buttons >> HB_TARGET_SHIFT) & 31) - 1; }
 

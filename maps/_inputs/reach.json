@@ -84,5 +84,13 @@
    "press": false,
    "how": "static 2026-10-31, the local player's input (ghidra/hr_ability_input.c FUN_18005df80): for an ability whose tag is in hold mode it sets +0x08 bit 8 while the ability button is down and nothing else of its own; the press bit (+0x40 bit 31 in the equipment entry) comes only from its toggle-mode branch, and +0x08 bit 16 only while a sprint-type ability (type block 22) runs. So a hold-mode kind sends this button alone, not equipment: bit 8 and the key's own held bits (+0x40 0x3000, decoded with Shift on Oct 24). FUN_18004bc0c keeps bit 8 through a shot for a hold-mode tag only while +0x40 bit 12 is held. FUN_18047fda8 starts the ability while unit +0x1D8 bit 8 is set and stops it when clear. Live Oct 31 Spire 012320 before: armor lock 0 of 50 presses on, evade 0 of 183, hologram 0 of 135, jetpack 0 of 27, drop shield 0 of 3 (camo 36 of 37, sprint 71 of 164). Live check pending"
   }
+ ],
+ "trick": [
+  {
+   "off": 8,
+   "mask": 1048576,
+   "press": false,
+   "how": "decoded live 2026-12-02 (tools/boost_capture.py with the Banshee's own place / nose / up, logs/boost_capture_reach_20261202-160108, the owner's controller, Forge World): all 96 of his Banshee trick presses (the jump button in a vehicle; never on foot, where jump is +0x08 bit 1) set +0x08 bit 20 (0x100000) for 0.07-0.17 s (median 0.12), +0x08 bit 30 following a few ticks in (the trick under way, not sent). With the stick forward a backflip (75: the nose up past 73-88 deg, upside down 0.5-1.0 s in, the same heading after 1.5 s), sideways a roll (about 14: upside down 0-0.5 s, the nose level). Not yet checked from a bot: Bot.power_shot / Bot.retreat_flip are the first to send it"
+  }
  ]
 }

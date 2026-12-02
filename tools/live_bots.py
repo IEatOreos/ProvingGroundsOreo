@@ -1148,7 +1148,8 @@ def buttons(a):
             # a hold-mode ability sends its own button alone (maps/_inputs "ability": the game's input gives it bit 8 and
             # the key, not the toggle-mode press, brain/equipment.py hold_bit)
             (a.reload and B["reload"]) | (a.equipment and not a.ability and B["equipment"]) | (a.sprint and B["sprint"]) |
-            (a.fire2 and B["fire2"]) | (a.cycle and B["cycle"]) | (a.ability and B["ability"])) | (
+            (a.fire2 and B["fire2"]) | (a.cycle and B["cycle"]) | (a.ability and B["ability"]) |
+            (getattr(a, "trick", False) and B["trick"])) | (
             ((a.weapon + 1) & 7) << 8 if a.weapon >= 0 else 0) | ((a.zoom & 3) << 12) | (
             ((a.seat + 1) & 15) << 14 if a.seat >= 0 else 0) | (1 << 18 if a.turret else 0) | (   # shared.h HB_SEAT_SHIFT
             (1 if a.vertical > 0.75 else 3 if a.vertical > 0.25 else 2 if a.vertical < -0.25 else 0) << 19) | (  # HB_VERT_SHIFT
@@ -1896,6 +1897,9 @@ def main():
                         # switches it (Halo 4: botcore's f_vehicle_cycle; Reach as before). Live Nov 7, a bot pilot: in
                         # Halo 3 and H2A the cycle switched nothing (cannon bolts only); their bomb input is not decoded
                         bots[index].can_cycle = "cycle" in names and o.game in ("reach", "h4")
+                        # (custom, Dec 2) a Reach Banshee's trick (the power shot's flip, the way out's backflip):
+                        # only where decoded (maps/_inputs/reach.json "trick")
+                        bots[index].can_trick = "trick" in names and o.game == "reach"
                         bots[index].kit.pressable = "equipment" in names
                         # (Halo 4's sprint is botcore's own, s123: native/h4f.cpp f_sprint)
                         bots[index].kit.sprint_ok = "sprint" in names or o.game == "h4"

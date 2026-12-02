@@ -190,7 +190,9 @@ class BombFirstTests(unittest.TestCase):
         b = bot("strong", name="reach_test")
         self.assertIsNone(b.reach_shot_speed("banshee"))
         b.rod = ["to", 0.0]
-        self.assertEqual(b.reach_shot_speed("banshee"), 20.0)
+        # (Dec 2: the bomb's measured speed, Bot.bomb_speed; hovering, its craft's speed 0: 19.4 less its slowing to 20 u)
+        self.assertAlmostEqual(b.reach_shot_speed("banshee"), b.bomb_speed(0.0))
+        self.assertAlmostEqual(b.bomb_speed(0.0), 17.4)
         self.assertEqual(b.reach_shot_speed("ghost"), REACH_GHOST_BOLT)
 
 

@@ -35,8 +35,10 @@ OFF_BOTS = 20
 OFF_ACTIONS = OFF_BOTS + 64        # 16 x (forward, strafe, yaw, pitch: f32; buttons, seq: u32)
 CMD_ADD_BOT, CMD_ADOPT, CMD_SET_TEAM, CMD_SET_LOADOUT = 1, 2, 3, 4
 BTN = dict(fire=1, jump=2, crouch=4, grenade=8, melee=16, action=32, reload=64, equipment=128, sprint=2048,
-           fire2=1 << 21, cycle=1 << 22, ability=1 << 23)
-# (fire2: a vehicle's second input, cycle: the weapon cycle, ability: a hold-mode armor ability's held bit; shared.h)
+           fire2=1 << 21, cycle=1 << 22, ability=1 << 23, trick=1 << 29)
+# (fire2: a vehicle's second input, cycle: the weapon cycle, ability: a hold-mode armor ability's held bit; trick (Dec 2):
+# an aircraft's trick, bit 29 unused by shared.h's action buttons, reaching the game only through its decoded table
+# (hb_apply_buttons, no build needed); shared.h)
 GAME_ID = {"ce": 1, "h2": 2, "h3": 3, "reach": 4, "odst": 5, "h2a": 6, "h4": 7}
 GAME_BIT = {"h2": 1 << 24, "h3": 1 << 25, "reach": 1 << 26, "odst": 1 << 27, "h2a": 1 << 28, "h4": 1 << 29}
 MAX_PLAYERS, FIREFIGHT_PLAYERS = 16, 4

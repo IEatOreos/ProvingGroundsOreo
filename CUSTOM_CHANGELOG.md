@@ -2,6 +2,148 @@
 
 ## Unreleased
 
+### Banshee pilots chain backflips crossing the map and circle their man between bombs, 2026-12-02
+
+The owner, asked to build the drill plans: "Yes, all pilots" (every pilot tier, not Noble first). This is the movement part: drill 1 ("Momentum chaining, good movement for crossing the map, not shooting") and drill 4 ("Drift Flipping, Orbital Strafing": his friend kept "his target in his reticle/sight on me the entire time while moving around the base"), from `logs/drill_capture_20261202-170149`. The owner on RB: it "can be used as repositioning, while it recharges".
+
+**Measured (the friend's flying in the drill):**
+- **Drill 1:** 264 flips, every 2.03-2.25 s (median), never under 1.90 s. The travel line stays straight (about 2 deg a flip), about 12% faster than without. Each loop climbs about 8.6 u (+5.4-6 u net); he dives about 24 deg nose-down between flips.
+- **Drill 4:** a median 17.5 u flat from his man (p10 8.4, p90 27), 12.4 u over him, about 11 u/s, 17 deg/s round, sideslip a median 23 deg. He passed every 15 s about 7 u off.
+- **The bots:** 12.6 u off at 46 deg down, and a pass within 3 u every 6.5 s.
+
+**Change (`brain/bot.py`, every tier's kept-bomb Reach Banshee pilot; Legendary/Demon's protected aim untouched):**
+- **`Bot.air_chain_flip` (new), drill 1.** Called from `Bot.air_seek` (crossing to their side; `air_seek` now takes the vehicle `v`, passed from `drive`) and from `Bot.air_pass`'s way in when the man is more than 40 u off. It starts a backflip through Power shot's trick (`air_trick_start` kind "chain", with `air_trick_ok`'s floor, roof, kill-volume, no-fly and upright checks) when all of these hold:
+  - `AIR_CHAIN_LEG` 40 u or more still to go;
+  - its way within `AIR_CHAIN_STRAIGHT` 20 deg of its travel;
+  - no enemy known within `AIR_CHAIN_CLEAR` 25 u (`Bot.air_foe_near`, new);
+  - `AIR_CHAIN_EVERY` 2.05 s since the last trick;
+  - no bomb under way;
+  - the evade not active (`Bot.air_under_fire`: the agreed order is the power shot, then the evade, then these flips).
+  - **Between flips:** more than `AIR_CHAIN_OVER` 2 u over the leg's height, the nose goes down to `AIR_CHAIN_DIVE` -0.42 rad (about 24 deg). Note: "air: crossing, a chained backflip".
+- **`Bot.air_orbit` (new), drill 4.** Called from `Bot.air_pass` before the way out. Instead of flying out and back, the pilot circles its man:
+  - **The view stays on his feet,** where the bomb goes. The stick goes sideways (`act.strafe` ±1). The throttle holds `AIR_ORBIT_R` 17.5 u flat (`AIR_ORBIT_GAIN` 0.2 per u off, -0.6 to 1). Height is aimed at `AIR_ORBIT_H` 11.5 u over him: more than 2 u high, forward at least 0.3; more than 3 u low, no forward.
+  - **When:** while the bomb recharges (until 0.5 s before it is ready). Or with the bomb ready, no line to him and him not the bombable man, at most `AIR_ORBIT_LINE_MAX_S` 8 s a man; after that, the old over-the-top run.
+  - **Gates:** his belief within `AIR_ORBIT_FRESH` 2 s; within `AIR_ORBIT_MAX_R` 30 u flat; not while a guard has the stick, while breaking off (`air_hot_until`), or with a bomb under way.
+  - **Entry:** from 12 u flat on a way out, but only `AIR_ORBIT_OUT_AFTER` 1 s into it, so Power shot's boosted retreat backflip (0.4 s in) comes first. From 14.5 u on a run. Once circling, it keeps going down to `AIR_ORBIT_NEAR` 6 u.
+  - **The side:** the slide side must be `AIR_ORBIT_SIDE_OPEN` 6 u open (`fly_probe`, wing tips too), else it switches to the other side (at most every `AIR_ORBIT_TURN_S` 1.5 s). Both shut: no circle ("air: no room to circle him").
+  - **Flips round him:** chained backflips every 2.05 s when at or under its height, not while the evade is active. Boost (LT, the bots' `fire2`) only more than `AIR_ORBIT_BOOST_ERR` 6 u outside the radius with the way open. The trigger stays off: it is the kept bomb's.
+  - **The run is left "in",** so the circle's end is the dive on him. `att` "orbit". Notes: "air: circling him, the bomb recharging" / "for a line".
+- **RB is not modelled.** The owner's RB ("break the banshees normal flight plane ... tighter turns, or broader sweeping turns") is not decoded in `maps/_inputs/reach.json`. A capture of him holding RB in a Banshee with `tools/boost_capture.py` recording would decode it.
+
+**Validation:**
+- New `tools/test_banshee_orbit_chain.py` (17 tests):
+  - circling while recharging: the view on him, the strafe, no trigger, the run left "in";
+  - the way out's boosted flip first;
+  - every tier circles (novice, average, strong, top, mythic, demon, noble);
+  - the throttle holds the radius;
+  - no circle with the bomb ready and a line;
+  - circling for a line, capped at 8 s;
+  - none for a cycled bomb, a stale man or one too far;
+  - entry and how near it keeps circling;
+  - a shut side turns it the other way, both shut ends it;
+  - chained flips round him, spaced, none when high;
+  - boost only well outside the circle;
+  - the chain flip on a long straight leg (four tiers), none when short, turning, too soon or undecoded;
+  - none with a man near or the evade active;
+  - the nose down between flips when high;
+  - a long run in chains flips, a 30 u one doesn't.
+- Full suite on the shared tree with every Banshee session's work: 2080 tests, only the 2 old `test_layout_lifts` failures. Import check passed.
+- **Untested in game.**
+
+### Banshee bombs: the measured bomb speed, its line clamped at the nose's 21 deg, the power shot's bomb on the flip's press, 2026-12-02
+
+The owner, after the drill match (`logs/drill_capture_20261202-170149`, his friend in the Banshee): "Yes, all pilots" to building the drill plans. This is the bomb part of them. Before it, the bots' power shots killed 6 of 32 and their plain bombs 15 of 26 (live Renegade `20261202-163930` and `-164935`).
+
+**Measured:** the drill's 47 bombs were tracked in flight, by two analysts and a checker (`tools/boost_capture.py` now logs every projectile).
+- **Speed:** 19.4 + 0.73 x the craft's velocity along the line (r 0.82). The bomb slows 30.8 -> 28.4 -> 26.2 -> 24.4 u/s at 0 / 0.25 / 0.5 / 0.8 s and flies straight. Out to 10 / 15 / 20 u it took 0.28 / 0.45 / 0.63 s, against the flat `REACH_BOMB_SPEED` 20's 0.55 / 0.80 / 1.05.
+- **The flip adds no speed of its own:** the bomb's speed less the craft's along its line is a median 15.4 u/s, with no link to the pitch rate (r 0.06). The power shot's "faster" is the craft's own speed.
+- **Its line:** along the view within 21.1 deg of the nose; past that, it leaves 21.1 deg off the nose toward the view (29-33 of 47 at exactly 21.1, the most 22.9).
+- **On the bots' own bombs** (Renegade Dec 2 x2: 26 plain bombs, 30 power shots):
+  - The nose-to-view angle at the shot was a median 19-22 deg on plain bombs and on power shots that killed or hurt. It was 32 deg on the 14 power shots that hit nobody: the flip's nose had already risen by the next tick, when they were fired.
+  - By the 21.1 deg rule those 14 landed a median 2.2 u long, and the kills 0.5 u off. Along the view the misses would have read 0.6 u off, which explains nothing.
+- **Over 85 bot bombs in 4 matches,** a 2.0 u limit on the line's miss keeps 24 of 26 kills and holds 11 of 40 that hit nobody.
+
+**Change (`brain/bot.py`, every tier's Reach Banshee pilot; Legendary/Demon's protected aim untouched):**
+- **Bomb speed:** `Bot.bomb_speed(along)` (new) = `REACH_BOMB_V0` 19.4 + `REACH_BOMB_CARRY` 0.73 x along - `REACH_BOMB_SLOW` 2, at least `REACH_BOMB_MIN_V` 12. `Bot.bomb_lead` uses it with the pilot's own velocity along the line (`air_vel_last`, kept by `Bot.air_vel`), instead of the flat 20 u/s. `Bot.reach_shot_speed` too. The 3 u lead cap is unchanged.
+- **The bomb's line:** `Bot.bomb_line` (new) is the bomb's line, clamped at `AIR_BOMB_LINE_CONE` 21.1 deg off the nose. `Bot.bomb_cone_miss` (new) is how far that line passes from his led point.
+  - **One cone check in `bomb_release`:** the man-off-the-nose check (`AIR_BOMB_CONE` 30 deg, `bomb_off_cone`, entry below) is the only one. A line check there was built, then taken out: with the view on him, which `air_snap_bomb`'s window requires, the two disagree only at 28.6-30 deg.
+  - **Where the line is used:** the delayed power shot's re-check, where the nose has risen away from the view. A line missing by more than `AIR_BOMB_CONE_MISS` 2.0 u gives that bomb up.
+  - My constant was first named `AIR_BOMB_CONE` too; the 30 deg definition after it silently replaced it, so mine was renamed.
+- **Power shot:** `AIR_POWER_DELAY` goes from 0.02 to 0.0. The bomb goes on the backflip's own press ("air: power shot, the bomb with the flip's press"), before the nose rises past the cone. The delayed "flip" path stays for a delay over 0. It now keeps the led point and gives the bomb up if the risen nose's line is off him.
+- **Shared trick constants** (the movement and survive sessions build on them):
+  - `AIR_TRICK_EVERY` 1.6 -> 1.95 s: no human trick started under 1.90-1.93 s after the last.
+  - `AIR_TRICK_ROOM` and `AIR_TRICK_RISE` 4.5 -> 10 u: the backflip peaks a median 8.6 u over its start, at most 9.6.
+
+**Not changed:**
+- `REACH_FUELROD`'s 3.2 s recharge (the drill suggests 3.9-4.0 s, but his presses were not recorded).
+- The reach distances.
+- Long-range full-speed bombing: bots bomb at 6-12 u/s.
+
+**Validation:**
+- `tools/test_banshee_power_shot.py` (new `DrillBombTests`, 6):
+  - the bomb on the flip's press;
+  - the line stops at 21.1 deg;
+  - a bomb with the nose far over him held;
+  - one cone check in the release (24 deg goes, 29.5 deg held);
+  - the bomb's speed and its shorter lead;
+  - a delayed flip whose nose rose past the cone given up.
+- The delayed-path tests run with `AIR_POWER_DELAY` 0.02. The retreat-flip tests put the man 40 u off; the Movement session's orbit (within `AIR_ORBIT_MAX_R` 30 u) starts only `AIR_ORBIT_OUT_AFTER` 1 s into a way out, so the retreat backflip at 0.4 s comes first either way.
+- `test_banshee_bomb_riders`, `test_banshee_speed_read` and `test_reach_boost`'s lead tests use `Bot.bomb_speed`.
+- Results: full suite on the shared tree with every Banshee session's work, 2078 tests, only the 2 old `test_layout_lifts` failures. Import check passed.
+- **Untested in game.**
+
+### Banshee bombs wait while the man is outside the bomb's cone off the nose, 2026-12-02
+
+The owner: "Yes, fix the aim", after the drill analysis (`logs/drill_capture_20261202-170149`) found the bomb never leaves more than about 21 deg from the Banshee's own nose (47 of a friend's bombs: at most 22.9 deg, 29 of them at 21.1, clamped toward his view).
+
+- **Measured on 170 bot bombs** (Forge World Renegade Dec 1 x3, Boneyard 20261126-200304): with the man's led feet off the nose, seen from the bomb's muzzle:
+  - under 21 deg: 54 kills of 83;
+  - 21-30 deg: 18 of 39 (the splash still reaches him);
+  - 30 deg or more: 0 of 16.
+  - A hard 21 deg limit would have thrown away 18 kills.
+- **Change (`brain/bot.py`):**
+  - `Bot.bomb_release` holds the bomb ("air: bomb held, him outside the bomb's cone") while `Bot.bomb_off_cone` (new) finds his led feet more than `AIR_BOMB_CONE` 30 deg off the nose, from `AIR_BOMB_MUZZLE` 1.5 u along it (the drill's bombs spawned 1.3-1.7 u out).
+  - The check runs after the settle and swinging-view checks and before the 5 deg nose rule and its last chance. Every bomb, the power shot too, passes it.
+  - The view (camera) aim is unchanged: past the cone the bomb goes at 21 deg whatever the view, so only the nose can bring a man into reach. Steering the nose (standing off and lower, as the friend did: about 11 u flat, 6.6 u up, nose -12 deg) is not done here.
+- The Banshee pilot session builds the finer check beside it (`bomb_line`, the bomb's own line clamped at 21.1 deg, `AIR_BOMB_LINE_CONE`), and its tests accept either hold.
+- **Validation:**
+  - `tools/test_banshee_bomb_riders.py`: new "a man outside the bomb's cone holds it" (35 deg held, 25 deg bombs; fails without the check). "the nose off him holds it" now expects this note.
+  - Import check passed.
+  - Full suite at the time: 2061 tests, 8 failures:
+    - the 2 old `test_layout_lifts` failures;
+    - 6 from the Banshee pilot session's in-progress power-shot and bomb-speed work (the same failures with this check switched off), among them the 2 Dec 1 lead tests its `bomb_lead` change affects.
+  - **Untested in game.**
+
+### Banshee pilots flip when a man's DMR is on them (evade), 2026-12-02
+
+The owner, asked to build the drill plans: "Yes, all pilots" (all pilot tiers, not Noble first). Survive's part of drill 3, where the owner shot a DMR at his friend's flipping Banshee (`logs/drill_capture_20261202-170149`).
+
+**Why:**
+- **How bot pilots die:** 28 bot Banshee rides from Nov 26 to Dec 1 (read-only). Against Normal and up, 22 of 23 rides ended in death, a median 39 s in. In 19 of the 22, the craft was worn under 7% by DMR fire from 2 or more men, over a median 26 s from the first hit. They never flipped.
+- **Range doesn't protect it:** bots hit a flown Banshee on 57-69% of DMR presses at every range out to 60 u and beyond, so distance doesn't save it.
+- **Flipping does:** in drill 3 (checked by the recorder session), the owner hit it on 73% of shots while level and 49% while it flipped, by `banshee_miss`'s own flip window. The friend started a flip a median 2.03-2.25 s after the last one, never under 1.90 s.
+
+**Change (`brain/bot.py`):**
+- **`Bot.air_evade` (new),** called from `Bot.air_pass` on both legs of a run. A kept-bomb Reach Banshee pilot backflips through Power shot's trick (`air_trick_start` kind "evade", with `air_trick_ok`'s floor, roof, kill-volume, no-fly and upright checks). It does so at most every `AIR_EVADE_EVERY` 2.1 s, while either:
+  - the craft's health fell by 0.01 or more, or the pilot's shield and health by 0.02 or more, within `AIR_EVADE_HOT_S` 2.5 s;
+  - or a man in sight on foot with a DMR, sniper rifle, focus rifle or needle rifle, within `AIR_EVADE_AIM_R` 60 u, has his view passing within 2.5 u of the craft's middle (`Bot.air_aimed_at`).
+- **The bomb comes first:** no evade with a bomb under way, a look at a man in progress (`bomb_release`'s clock), or the bomb ready with its bombable man within 18 u. The power shot flips with its own bomb. Note: "air: under fire, a backflip".
+- **Who flips when** (agreed between the sessions): the run's power shot first, then the evade, then Movement's travel and orbit flips. `Bot.air_under_fire(now)` (new, read-only) tells the travel flips to stand down: it is True while the evade saw the pilot hit within 2.5 s or aimed at, this tick or up to 0.2 s back. All flips share `trick_last` and `air_trick_ok`'s spacing.
+- Unchanged: the trick constants (Power shot's), the miss chances and the flip window (`banshee_miss.MISS`, `FLIP_HOLD`: the owner's), and Legendary/Demon's aim.
+
+**Validation:**
+- New `tools/test_banshee_evade.py` (8 tests):
+  - a hit flips;
+  - `air_under_fire` reads True while hit, False once the fire stopped;
+  - a flip every 2.1 s while hit, none 1 s on;
+  - none once the fire stopped;
+  - the pilot's shield counts;
+  - the bomb first (a bomb under way, a look, the bomb ready in reach);
+  - aimed at by a man with a DMR flips, 8 u off doesn't;
+  - none without the trick decoded or with a roof 3 u over it.
+- Full suite (the combined drill commit's run, every Banshee session's work on the shared tree): 2080 tests, only the 2 old `test_layout_lifts.py` failures. Import check of `brain/` passed.
+- **Untested in game.** It depends on Power shot's trick code, and is committed with it in one combined local commit of the drill work (the owner's OK).
+
 ### Every bot DMR shot at a Banshee pilot can miss, whatever the bot's goal, 2026-12-02
 
 Found while measuring Banshee deaths (Dec 2). In `brain/banshee_miss.py`, `target_banshee` named the man a press was at only by the bot's shot part or a "fight" goal.
@@ -18,6 +160,53 @@ Found while measuring Banshee deaths (Dec 2). In `brain/banshee_miss.py`, `targe
   - a press 10 deg off, or at our own Banshee, never;
   - the aim line finds the Banshee, and not behind the eye.
 - `tools/test_banshee_miss.py` (5) unchanged and passing. Full suite: 2055 tests, with the same 2 `test_layout_lifts.py` failures as before. **Untested in game.**
+
+### Banshee pilots: the power shot (backflip, then the bomb) and a boosted backflip on the way out, 2026-12-02
+
+The owner: "Imma teach you how a bot or a player can power shot a banshee bomb. And also take not of the flips". Then: "The power shot is shooting a banshee bomb at the almost exact moment you flip but right after, while the flip is beginning and the momentum pushes the bomb alot faster. Also you backflip while holding boost, I wouldnt do that during a shot, but on the reatreat would be ideal." And: "The bots can also to the power shot with the same exact code, and targetting they use now. it doesnt change much except the speed of the shot".
+
+**Recorded (`tools/boost_capture.py`, now also logging the vehicle's own place, nose, up and the wall clock; `logs/boost_capture_reach_20261202-160108`, his controller, Forge World, about 5 min in the Banshee):**
+- **The trick button:** the jump button in a vehicle sets raw action `+0x08` bit 20 for 0.07-0.17 s (median 0.12). It did so on all 96 trick presses, and never on foot, where jump is bit 1. Bit 30 follows a few ticks in.
+  - With the stick forward it is a backflip: 75 presses, the nose up past 73-88 deg, upside down 0.5-1.0 s in, back on the same heading after 1.5 s.
+  - With the stick sideways it is a roll: about 14 presses, upside down 0-0.5 s, the nose level.
+- **The power shot:** 29 of his 41 bombs went 0.00-0.07 s after a backflip press. All 29 were unboosted, with the craft still upright (up z 0.93-1.0) and the nose 2-20 deg down and starting up at 60-110 deg/s. The craft's speed rose straight after (a median of about 8.6 to 10.3 u/s). About 10 bombs were plain (0.8 s or more after a trick).
+- **Boosted backflips:** his 29 had no bomb with them.
+- The bomb's own speed was not measured (the trace holds no projectiles, and this capture's match trace has no kills).
+
+**Change:**
+- **The trick button:** `maps/_inputs/reach.json` "trick" (`+0x08` bit 20, held, not press-only). `tools/botctl.py` `BTN["trick"]` is bit 29, unused by `native/shared.h`'s action word; `HB_BTN_TRICK` is added there as documentation. botcore applies decoded buttons generically, so no build is needed. `brain/core.py` `Action.trick`, `tools/live_bots.py` `buttons()`, and `can_trick` is set per bot where decoded (Reach only).
+- **`brain/bot.py`:**
+  - **Power shot:** in `Bot.air_snap_bomb`, when the kept bomb's release passes (steady look, 5 deg nose or last chance, all unchanged) and `Bot.air_trick_ok` allows it, the pilot presses the backflip (`Bot.air_trick_start`: trick held `AIR_TRICK_HOLD` 0.12 s, stick forward, no strafe) and does not fire. The rod "flip" keeps the view that passed. On the next tick, `AIR_POWER_DELAY` 0.02 s or more on (about 34 ms), `air_snap_bomb` fires the bomb after every guard, along that kept view. `air_pass`'s `bomb_up` counts "flip" too. `Bot.fuel_rod` holds fire through "flip". Notes: "air: power shot, the flip first" and "air: power shot, the bomb away".
+  - **Given up:** past the trick's 0.12 s hold (when drive skipped its ticks: evade, air_seek), or with a guard on the stick, the power shot is given up with the bomb ready again at once ("air: power shot given up, the bomb kept"), so the next look's checks all run again.
+  - **`air_trick_ok`:** all of these, otherwise the bomb goes plain, as before:
+    - `can_trick`;
+    - no flight guard under way (`Bot.air_guard_busy`: `air_rec`, `oob_out`, `air_back`);
+    - no trick in the last `AIR_TRICK_EVERY` 1.6 s (his loop's length);
+    - upright: up z 0.7 or more, about 45 deg of bank. It was 0.9 (25 deg) at first; the owner asked "Lets loosen it just to try it". In live Renegade `20261202-163930`, Overshield (Demon) dropped 5 power shots and 20 plain bombs, and 18 of the plain ones were held by a bank of 27-63 deg (it banks turning onto him in a dive). At 0.7, 16 of those 18 pass. In that match the power shots killed 1 of 5 and the plain bombs 12 of 20: too few to judge;
+    - `AIR_TRICK_FLOOR` 4.5 u over the floor (a tick's fall over `AIR_BOMB_HOLD_H`);
+    - along the loop's path, its speed x `AIR_TRICK_T` 1.5 s ahead at 4 points: `AIR_TRICK_ROOM` 4.5 u under the map's roof, no kill volume up to `AIR_TRICK_RISE` 4.5 u over it (soft kill boxes over structures), and no no-fly box.
+  - **Retreat backflip:** in `Bot.air_pass`'s way out, once a leg, 0.4 s in, with the boost on and no bomb under way. Note: "air: way out, a boosted backflip". Enemy bots' DMR misses a flipping Banshee more (`brain/banshee_miss.py`).
+  - **`Bot.air_trick_hold`:** runs every tick after the guards and keeps the trick and the stick forward while it lasts. A guard under way ends it ("air: a guard took the stick, no trick"). So does a guard that eased the throttle on a retreat flip's first tick, since that flip is pressed in `air_pass`, before the guards.
+- **Review:** an 8-agent read-only review workflow (3 lenses, each finding checked by a skeptic) confirmed 5 problems in the first version, all fixed above:
+  1. the bomb fired from drive's `fuel_rod`, which early returns could skip, leaving a late, unchecked bomb;
+  2. the bomb's tick view could be off him;
+  3. guards could swallow that press after the recharge was spent;
+  4. the room check missed kill boxes along the loop;
+  5. the 0.12 s hold overrode guards.
+- **Not changed:** aim, lead, the steady look, the 5 deg rule and its last chance. As the owner put it, only the bomb's speed changes; the lead still assumes 20 u/s.
+
+**Validation:** new `tools/test_banshee_power_shot.py` (12 tests):
+- the flip first, then the bomb the next tick from `air_snap_bomb` (`fuel_rod` holds it), the trick held 0.12 s then released;
+- the bomb along the view that passed, even when a guard turned it;
+- a late flip given up with the bomb kept;
+- a guard on the stick ends the trick (`air_rec`, `oob_out`);
+- a plain bomb without the trick decoded, tipped, inside 1.6 s of the last trick, under a low roof (here or 5 u ahead), or near the floor;
+- a kill volume on the loop's path;
+- the view kept through the flip's tick;
+- the way out's boosted backflip, once a leg;
+- the trick button decoded and sent (bit 29, mask bit 20).
+
+All 81 Banshee tests pass. Full suite: 2042 tests, with the same 2 `test_layout_lifts.py` failures as before. Import check passed. **Untested in game:** a bot's trick press has not been seen to flip a Banshee yet. If it does not, the bomb still goes on the next tick, as a plain bomb.
 
 ### Banshee bombs: a steady look first, and true speeds for the "too fast" hold and the lead, 2026-12-01
 

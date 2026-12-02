@@ -33,6 +33,58 @@ ACT_N = 0xC0                 # bytes of the action kept (Reach's 0xB0-ish, Halo 
 FLOATS = (0x10, 0x14, 0x1C, 0x20, 0x38, 0x3C)   # yaw, pitch, throttle forward / left, trigger, second trigger / vertical
 
 
+def orient(live, handle):
+    """(custom, Dec 2) A vehicle's (place, nose, up), each rounded [x, y, z] or None: the object's position at POS_AT
+    and the two unit vectors after it (tools/live_bots.py vehicle_fwd's layout). Read-only."""
+    at = getattr(live, "POS_AT", None)
+    try:
+        o = live.object(handle) if at is not None else None
+        if not o:
+            return None, None, None
+        v = struct.unpack("<9f", live.g.read(o + at, 36))
+    except Exception:
+        return None, None, None
+    r = lambda w: [round(c, 4) for c in w]
+    return r(v[0:3]), r(v[3:6]), r(v[6:9])
+
+
+def projectiles(live, tags):
+    """(custom, Dec 2, the owner: "Can you track the speed of the power shots?") Every projectile object (type 5: a
+    Banshee's bomb, grenades, every round in flight) as [handle, tag, x, y, z]; tags: tag -> the map's tag names at its
+    index and the 4 before (brain/forge.py; a tag's own name can sit a few indexes back), filled once a tag. Returns
+    (rows, the tags new this tick). Read-only."""
+    at, typ = getattr(live, "OBJECTS_AT", None), getattr(live, "TYPE_AT", None)
+    if at is None or typ is None:
+        return [], {}
+    try:
+        ents, mx, _ = live._array(at)
+        b = live.g.read(ents, mx * 0x18)
+    except Exception:
+        return [], {}
+    out, new = [], {}
+    for i in range(mx):
+        salt = struct.unpack_from("<H", b, i * 0x18)[0]
+        if not salt or b[i * 0x18 + typ] != 5:
+            continue
+        o = struct.unpack_from("<Q", b, i * 0x18 + 0x10)[0]
+        head = live.g.read(o, live.POS_AT + 12)
+        if not head:
+            continue
+        tag = struct.unpack_from("<I", head, 0)[0]
+        x, y, z = struct.unpack_from("<3f", head, live.POS_AT)
+        out.append([(salt << 16) | i, tag, round(x, 3), round(y, 3), round(z, 3)])
+        if tag not in tags:
+            try:
+                from brain.forge import _tag_names
+                names = _tag_names(live)
+                k = tag & 0xFFFF
+                tags[tag] = [names[j] for j in range(max(0, k - 4), min(len(names), k + 1))]
+            except Exception:
+                tags[tag] = []
+            new[tag] = tags[tag]
+    return out, new
+
+
 def capture(game, out_dir, minutes):
     import botctl
     from brain.live import LiveH4F, LiveReach
@@ -40,6 +92,7 @@ def capture(game, out_dir, minutes):
     stop = os.path.join(out_dir, "stop.txt")
     m = botctl.shm()
     live, start, n, last, seq0 = None, time.monotonic(), 0, 0.0, None
+    tags = {}            # (projectile tag -> its names, written once: projectiles)
     print(f"capturing {game} to {out_dir} (Ctrl+C, {stop} or {minutes} min to stop)", flush=True)
     with gzip.open(os.path.join(out_dir, "samples.jsonl.gz"), "wt", encoding="utf-8", compresslevel=1) as out:
         out.write(json.dumps(dict(meta=dict(game=game))) + "\n")
@@ -49,6 +102,7 @@ def capture(game, out_dir, minutes):
                 try:
                     if live is None:
                         live = LiveReach() if game == "reach" else LiveH4F()
+                        tags.clear()                       # (a new map's tags are not the last one's)
                     seq = struct.unpack_from("<I", m, botctl.OFF_DBG_SEQ)[0]
                     if seq == seq0:                        # (no new tick from the game yet)
                         time.sleep(0.004)
@@ -60,9 +114,21 @@ def capture(game, out_dir, minutes):
                     # (by its handle: one vehicle a group in the summary; which is the Ghost, the test's order says)
                     veh = f"vehicle {me['vehicle'] & 0xFFFFFFFF:08x}" \
                         if me is not None and me.get("vehicle", -1) not in (-1, None) else None
-                    out.write(json.dumps(dict(t=round(tick - start, 4), act=act.hex(),
-                                              pos=[round(c, 4) for c in me["pos"]] if me else None, veh=veh),
-                                         separators=(",", ":")) + "\n")
+                    row = dict(t=round(tick - start, 4), wall=round(time.time(), 3), act=act.hex(),
+                               pos=[round(c, 4) for c in me["pos"]] if me else None, veh=veh)
+                    if veh is not None:
+                        # (custom, Dec 2, the owner: "teach you how a bot or a player can power shot a banshee bomb ...
+                        # take note of the flips") the vehicle's own place, nose and up (a rider's biped place does
+                        # not follow it), for its speed, flips and rolls; wall: to line up with the match's trace
+                        vp, vf, vu = orient(live, me["vehicle"])
+                        row.update(vp=vp, vf=vf, vu=vu)
+                    # (custom, Dec 2) every projectile in flight, the bots' bombs too: their speed and where they land
+                    proj, new = projectiles(live, tags)
+                    if proj:
+                        row["proj"] = proj
+                    if new:
+                        row["tags"] = {str(k): v for k, v in new.items()}
+                    out.write(json.dumps(row, separators=(",", ":")) + "\n")
                     n += 1
                     if tick - last > 2.0:
                         last = tick

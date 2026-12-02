@@ -1025,6 +1025,13 @@ AIR_ROOM_SPARE, AIR_ROOM_MIN = 1.0, 4.0
 AIR_RUN_SPEED, AIR_RUN_THROTTLE_MIN, AIR_RUN_LOW = 6.0, 0.15, 2.5
 AIR_RUN_FROM = 8.0    # u flat: a man ahead this far off or more is dived on at once (air_pass; his runs fired from 10-19 u)
 AIR_JINK, AIR_JINK_S = 0.4, 1.0   # rad, s: shot at in a run's way in (out of gun range) or way out, a swerve that long
+# (custom, Dec 2) a kept-bomb Reach Banshee pilot's evade (Bot.air_evade): a backflip (Bot.air_trick_start "evade") this
+# often at most (s; the owner's friend in drill 3, logs/drill_capture_20261202-170149: tricks started a median 2.03-2.25 s
+# apart, never under 1.90), while hit within AIR_EVADE_HOT_S (s; the craft's health or the pilot's shield down) or a man
+# in sight with a precision gun aims at it within AIR_EVADE_AIM_R (u; the DMR is hitscan, and bots hit a flown Banshee
+# 57-69% of presses at every range out to 60 u+)
+AIR_EVADE_EVERY, AIR_EVADE_HOT_S, AIR_EVADE_AIM_R = 2.1, 2.5, 60.0
+AIR_EVADE_GUNS = ("dmr", "sniper", "focus_rifle", "needle_rifle")
 # (custom, Nov 13) a pilot's attack goes on out of sight (Bot.air_keep): the run's man, in its beliefs from the last
 # AIR_KEEP_S and within AIR_KEEP_R, stays its target through the way out and the turn back. A run lasted 0.1-0.3 s
 # (median, five matches): flown past him, or swung off him by a wall guard, he was out of view, the attack was
@@ -1094,6 +1101,24 @@ BOMB_GUN_R = 3.0
 # 10-20 u. (every, cycle to shot, trigger tap, shot to cycle back), s
 REACH_FUELROD = (3.2, 0.25, 0.12, 0.05)       # (every: 0.1 s over the recharge, a press on a bomb not ready is wasted)
 REACH_BOMB_SPEED = 20.0
+# (custom, Dec 2, the owner's drill match logs/drill_capture_20261202-170149: 47 bombs tracked in flight, two analysts and
+# a checker) The bomb's speed is its own plus the Banshee's along its line: 19.4 + 0.73 x the craft's velocity along it
+# (r 0.82); it slows 30.8 -> 28.4 -> 26.2 -> 24.4 u/s at 0 / 0.25 / 0.5 / 0.8 s, so about REACH_BOMB_SLOW less on the
+# way out to 20 u; no drop to speak of (a straight line). 10 u took 0.28-0.31 s, 15 u 0.45-0.51, 20 u 0.63-0.69, against
+# REACH_BOMB_SPEED's 0.55 / 0.80 / 1.05 (Bot.bomb_speed, bomb_lead)
+REACH_BOMB_V0, REACH_BOMB_CARRY, REACH_BOMB_SLOW, REACH_BOMB_MIN_V = 19.4, 0.73, 2.0, 12.0
+# (custom, Dec 2, the same match) The bomb leaves along the view only within AIR_BOMB_LINE_CONE of the craft's nose; past
+# it, AIR_BOMB_LINE_CONE off the nose toward the view (29-33 of its 47 bombs left exactly 21.1 deg off the nose, the most 22.9).
+# The bots' own bombs (live Renegade 20261202-163930 / -164935, 26 plain, 30 power shots): the nose-to-view angle at
+# the shot a median 19-22 deg on plain bombs and power shots that killed or hurt, 32 deg on the 14 power shots that hit
+# nobody (the flip's nose already rising); by this rule those land a median 2.2 u long, the kills 0.5 u off. A delayed
+# power shot whose line by it passes more than AIR_BOMB_CONE_MISS from its led point is given up (air_snap_bomb "flip";
+# bomb_release's one cone check is bomb_off_cone's AIR_BOMB_CONE, below, which with the view on him says the same but
+# for 28.6-30 deg). Over 4 matches' 85 bot
+# bombs (Forge World 20261129-004457, Renegade 20261201-195932, -20261202-163930, -164935): 2.0 u keeps 24 of 26 kills
+# and holds 11 of 40 that hit nobody (1.5 u: 23 kills, 21 held). 2.0, not 1.5: beside it bomb_off_cone's man 21-30 deg
+# off the nose still killed 18 of 39 (the splash), and a 25 deg man there must still be bombed
+AIR_BOMB_LINE_CONE, AIR_BOMB_CONE_MISS = math.radians(21.1), 2.0
 # (custom, Nov 17) Reach's bomb as the owner's bomb kills had it (tools/owner_bomb_kills.py, his 21 Boneyard bomb kills,
 # logs/owner_bomb_kills_reach_70_boneyard_20261117-185650.json; "Only record the ones where i got kills with the bomb"):
 # let go 3.8-17.3 u off (median 11.5; 6 under 10 u, none past 20), REACH_BOMB_R; 6.5 u over him (median) with the nose
@@ -1154,6 +1179,58 @@ AIR_VEL_WINDOW, AIR_VEL_GAP = 0.2, 0.5
 # (custom, Dec 1) a kept bomb's steady look before it goes (Bot.bomb_release): the view on him this long (s), and turning
 # under this (rad/s over AIR_VEL_WINDOW, Bot.air_view_turn)
 AIR_REL_SETTLE_S, AIR_REL_TURN_MAX = 0.25, math.radians(60.0)
+# (custom, Dec 2) a Reach Banshee's bomb leaves within about 21 deg of its nose (the owner's drill): held while the man
+# is more than AIR_BOMB_CONE off the nose (the 21 deg plus the splash: bot bombs 21-30 deg off still killed 18 of 39,
+# past 30 deg 0 of 16), seen from its muzzle AIR_BOMB_MUZZLE u along the nose (the drill's bombs spawned 1.3-1.7 u out)
+AIR_BOMB_CONE, AIR_BOMB_MUZZLE = math.radians(30.0), 1.5
+# (custom, Dec 2, the owner: "The power shot is shooting a banshee bomb at the almost exact moment you flip but right
+# after, while the flip is beginning and the momentum pushes the bomb alot faster" and "you backflip while holding
+# boost ... on the reatreat would be ideal") A Reach Banshee pilot's trick (Action.trick: the jump button in a vehicle,
+# maps/_inputs/reach.json "trick"), from his own (logs/boost_capture_reach_20261202-160108: 96 trick presses, 41 bombs):
+# held this long (s; his 0.07-0.17, median 0.12) with the stick forward (a backflip); the power shot's bomb this long
+# after the press (s; 29 of his 41 bombs went 0.00-0.07 s after one, unboosted, the nose still 2-20 deg down and
+# starting up at 60-110 deg/s); none again inside this (s: his backflip's loop is back level 1.5 s on); only upright
+# (the up vector's z) and with this much air under and over it (u)
+AIR_TRICK_HOLD, AIR_POWER_DELAY, AIR_TRICK_EVERY = 0.12, 0.0, 1.95
+# (custom, Dec 2) AIR_POWER_DELAY from 0.02 to 0.0: the bomb on the trick's own press (air_snap_bomb), before the nose rises
+# past the bomb's cone (AIR_BOMB_LINE_CONE); over 0 the bomb waits that long ("flip") and is given up if the risen nose's cone
+# puts its line off him
+# (custom, Dec 2, the owner's drill match, logs/drill_capture_20261202-170149: his friend's 264 tricks, 259 backflips)
+# AIR_TRICK_EVERY from 1.6 to 1.95: no trick started under 1.90-1.93 s after the last one's start (median 2.03-2.26 s,
+# p10 1.95), likely the game's own lockout; AIR_TRICK_RISE / AIR_TRICK_ROOM from 4.5 to 10: the backflip peaks a median
+# 8.6 u over its start (p90 9.3, max 9.6) and ends +5.4-6 u, its lowest only 0.4 u under it (AIR_TRICK_FLOOR kept)
+# (the review, Dec 2: the floor over AIR_BOMB_HOLD_H by a tick's fall, so its bomb's tick still keeps the run on him;
+# the room for the loop's rise, AIR_TRICK_RISE u, checked along its path AIR_TRICK_T s ahead, kill volumes too)
+AIR_TRICK_UPRIGHT, AIR_TRICK_FLOOR, AIR_TRICK_ROOM = 0.7, 4.5, 10.0
+# (custom, Dec 2, the owner: "Lets loosen it just to try it") upright from 0.9 (25 deg) to 0.7 (about 45 deg of bank):
+# live Renegade 20261202-163930, Overshield's 20 plain bombs, 18 were held off the power shot by a bank of 27-63 deg
+# (up z 0.45-0.89, mostly 0.73-0.89: it banks turning onto him in a dive); 16 of those 18 pass at 0.7
+AIR_TRICK_RISE, AIR_TRICK_T = 10.0, 1.5
+AIR_RETREAT_FLIP_AFTER = 0.4    # s into a way out (air_pass "out") its boosted backflip, once a way out
+# (custom, Dec 2, the owner's drill match, drill 1: "Momentum chaining, good movement for crossing the map, not
+# shooting") A Reach Banshee pilot crossing the map chains backflips (Bot.air_chain_flip, the trick of air_trick_ok /
+# air_trick_start): his friend's 264 flips (logs/drill_capture_20261202-170149) went every 2.03-2.25 s (median; never
+# under 1.90, AIR_TRICK_EVERY), his travel line straight (about 2 deg a flip), about 12% faster than without. Only on a
+# leg this long (u flat to go), its way within this of straight (rad) and no man within this of it (u, the bomb's keep
+# reach): a run's own man near, its bomb comes first. Between flips the nose down as his (about 24 deg) while this much
+# over the leg's height (u): his loop climbs about 8.6 u and he dives it back off
+AIR_CHAIN_EVERY, AIR_CHAIN_LEG, AIR_CHAIN_STRAIGHT, AIR_CHAIN_CLEAR = 2.05, 40.0, math.radians(20.0), 25.0
+AIR_CHAIN_DIVE, AIR_CHAIN_OVER = -0.42, 2.0
+# (custom, Dec 2, drill 4: "Drift Flipping, Orbital Strafing", the owner standing in a base, his friend "Keeping his
+# target in his reticle/sight on me the entire time while moving around the base"; the owner: RB "can be used as
+# repositioning, while it recharges") Between runs a Reach Banshee pilot circles its man (Bot.air_orbit): the view on
+# him, the stick sideways carrying the craft round, chained flips. His: a median 17.5 u flat out (p10 8.4, p90 27),
+# 12.4 u over him, about 11 u/s, 17 deg/s round; against the bots' 12.6 u at 46 deg and a pass within 3 u every 6.5 s
+# (his every 15 s, 7 u off). The radius and height it holds (u); its throttle per u of radius off (1/u); its man seen
+# this lately (s); out to this far flat (u); from this far flat on a way out, or this short of the radius on a run (u); while
+# circling, kept down to this near (u); a side this open along the slide (u, fly_probe), the other side tried after
+# this long (s); its man ready to bomb this early ends the circle (s, the bomb's recharge); a blocked line to him held
+# at most this long a man (s); boosted (LT, the bots' fire2) only this far past the radius (u)
+AIR_ORBIT_R, AIR_ORBIT_H, AIR_ORBIT_GAIN = 17.5, 11.5, 0.2
+AIR_ORBIT_FRESH, AIR_ORBIT_MAX_R, AIR_ORBIT_START, AIR_ORBIT_NEAR = 2.0, 30.0, 12.0, 6.0
+AIR_ORBIT_SIDE_OPEN, AIR_ORBIT_TURN_S, AIR_ORBIT_READY_EARLY = 6.0, 1.5, 0.5
+AIR_ORBIT_LINE_MAX_S, AIR_ORBIT_BOOST_ERR = 8.0, 6.0
+AIR_ORBIT_OUT_AFTER = 1.0   # s: on a way out the circle starts this far in (its boosted backflip first, AIR_RETREAT_FLIP_AFTER)
 AIR_REL_AIM_S = 0.5         # s: (Nov 26) the view on his feet this long first (Nov 29: no longer used, bomb_release)
 AIR_BOMB_LEAD_CAP = 3.0     # u: (Nov 26) a Reach bomber's lead on a walking man at most (Bot.bomb_lead)
 AIR_REL_WAIT_MAX = 0.6      # s: 15 u further off than this at the closing speed: no waiting for it
@@ -6354,6 +6431,15 @@ class Bot:
         if turn is not None and turn > AIR_REL_TURN_MAX and held < AIR_REL_HOLD_MAX:
             s.note("air: bomb held, the view still swinging")
             return False
+        # (custom, Dec 2, the owner: "Yes, fix the aim") the bomb leaves within about 21 deg of the craft's own nose,
+        # whatever the view (the owner's drill, logs/drill_capture_20261202-170149: 47 of a friend's bombs, at most 22.9
+        # deg off the nose, 29 of them at 21.1, clamped toward his view), so a man far under the nose cannot be bombed
+        # from here: held while his led feet are more than AIR_BOMB_CONE off the nose from the bomb's muzzle. 170 bot
+        # bombs (Renegade, Boneyard, Forge World x2, Nov 26 - Dec 1): him under 21 deg off 54 kills of 83, 21-30 deg 18 of
+        # 39 (the splash), 30 deg or more 0 of 16
+        if fwd is not None and len(fwd) == 3 and s.bomb_off_cone(me, e, ev, fwd):
+            s.note("air: bomb held, him outside the bomb's cone")
+            return False
         if fwd is not None and len(fwd) == 3:
             ny = math.atan2(fwd[1], fwd[0])
             # (Nov 26, live Boneyard 20:03: 18 bombs; the nose under 5 deg off him left/right killed 5 of 6, 5-15 deg 0 of
@@ -6373,6 +6459,9 @@ class Bot:
                     s.note("air: bomb held, the nose not on him yet")
                     return False
                 s.note("air: bomb, last chance: " + why)
+        # (custom, Dec 2) the nose's cone has one check here, bomb_off_cone above: with the view on him (air_snap_bomb's
+        # window) the bomb's own clamped line (bomb_line, AIR_BOMB_LINE_CONE) said the same but for 28.6-30 deg; that line
+        # is used where the view and the nose part, the delayed power shot's re-check (air_snap_bomb "flip")
         # (b) nearer than the first tick at 18 u while still closing on him
         if d > AIR_REL_NEAR_R and held < AIR_REL_HOLD_MAX:
             to, rel = e.pos - me.pos, mv - ev
@@ -6384,6 +6473,18 @@ class Bot:
                     return False
             s.note("air: bomb at 15-18 u, he leaves the line or it is at its nearest")
         return True
+
+    def bomb_off_cone(s, me, e, ev, fwd):
+        """(custom, Dec 2) His led feet (bomb_lead) more than AIR_BOMB_CONE off the craft's nose (fwd), seen from the
+        bomb's muzzle AIR_BOMB_MUZZLE u along it (bomb_release). False with no usable nose."""
+        fn = Vec(*fwd)
+        n = fn.length()
+        if n < 0.5:
+            return False
+        fn = fn * (1.0 / n)
+        to = s.bomb_lead(eye(me), e.pos, ev) - (me.pos + fn * AIR_BOMB_MUZZLE)
+        tl = to.length()
+        return tl > 1e-6 and (fn.x * to.x + fn.y * to.y + fn.z * to.z) / tl < math.cos(AIR_BOMB_CONE)
 
     def bomb_last_chance(s, now, me, e, d, held):
         """(custom, Nov 29) Why this look at e is about to end, or None (bomb_release: the bomb goes without the 5 deg
@@ -7652,7 +7753,7 @@ class Bot:
                     seen = [hunt]
                     s.note("air: on a man the team knows of")
                 elif (s.reach_bomber() and s.order.role != "ferry" and not s.urgent(me, snap)
-                      and s.air_seek(now, me, snap, act)):
+                      and s.air_seek(now, me, snap, act, v)):
                     return                    # (custom, Nov 20: off to where they were last known, air_seek)
                 elif (s.game == "reach" and s.seat == "driver" and s.order.role != "ferry" and not s.urgent(me, snap)
                       and s.air_over_mates(me, snap, act)):
@@ -8359,7 +8460,7 @@ class Bot:
             [("box",) + tuple(bx) for bx in vehicles.air_nofly(s.base_map())]
         return s.fly_probe(Ta, me.pos, yaw, AIR_BOOST_OPEN, floor, avoid, (-0.6, 0.0, 0.8)) >= AIR_BOOST_OPEN
 
-    def air_seek(s, now, me, snap, act):
+    def air_seek(s, now, me, snap, act, v=None):
         """(custom, Nov 20) A Reach bomber with nobody to go after: to their base (the map's flag of their team), where
         their dead come back in, along the learned high air (fly_way) at the map's travel height, full throttle; round it
         once there, guns off, its eyes out for them. The owner: "I don't want the Banshee to survive long if they have
@@ -8403,6 +8504,9 @@ class Bot:
             act.yaw, act.forward = math.atan2(mid.y - me.pos.y, mid.x - me.pos.x), 0.0
             act.pitch = max(-0.3, min(0.3, (goal.z - me.pos.z) * 0.3))
         act.strafe, act.fire = 0.0, False
+        if flat > AIR_SEEK_SIT:
+            # (custom, Dec 2, drill 1) the crossing: chained backflips (Bot.air_chain_flip)
+            s.air_chain_flip(now, me, v, act, flat, me.pos.z - aim_z)
         s.air_run = None
         s.att = ["seek", None, round(goal.x, 1), round(goal.y, 1)]
         s.note("air: nobody in sight, to where they were")
@@ -8582,7 +8686,8 @@ class Bot:
         # later 4-6 u flat from him, "off him before the shot, the bomb kept"; its two bombs that went were selected
         # 10-11 u flat out
         rod = getattr(s, "rod", None)
-        bomb_up = s.reach_bomber() and rod is not None and rod[0] == "to" and h >= AIR_BOMB_HOLD_H
+        # (custom, Dec 2: and a power shot's bomb after its flip's press, rod "flip")
+        bomb_up = s.reach_bomber() and rod is not None and rod[0] in ("to", "flip") and h >= AIR_BOMB_HOLD_H
         over_run = flat < PASS_OVER or (behind and flat < PASS_START) or (h < AIR_RUN_LOW and flat < 12.0)
         if (s.reach_bomber() and isinstance(tid, int) and now >= getattr(s, "rod_next", 0.0)
                 and me.pos.z - b.pos.z > AIR_BOMB_STEEP_UP and (not behind or flat < PASS_OVER)):
@@ -8659,6 +8764,9 @@ class Bot:
         s.air_vit = vit
         jink = getattr(s, "air_jink", (0.0, 0.0))
         jinking = now < jink[0] and (run[0] == "out" or dist(me.pos, b.pos) > CANNON_R)
+        s.air_evade(now, me, v, tid, b, act)     # (custom, Dec 2: under a man's fire, a backflip)
+        if s.air_orbit(now, me, tid, b, act, v, flat, h, run):
+            return                               # (custom, Dec 2, drill 4: round him between bombs, Bot.air_orbit)
         if run[0] == "out":
             act.yaw, act.pitch, act.forward = run[3], (0.6 if h < start_h else 0.0), 1.0
             act.fire = False
@@ -8671,6 +8779,15 @@ class Bot:
                 act.yaw += AIR_JINK * jink[1]
                 act.fire2 = act.fire2 or s.game == "reach"
                 s.note("air: shot at, jinking")
+            # (custom, Dec 2, the owner: "you backflip while holding boost, I wouldnt do that during a shot, but on the
+            # reatreat would be ideal") once a way out, AIR_RETREAT_FLIP_AFTER in, boosted and no bomb under way: a
+            # backflip (his 29 boosted flips of logs/boost_capture_reach_20261202-160108 had no bomb with them). A man's
+            # DMR misses a Banshee that flips more (brain/banshee_miss.py)
+            if (act.fire2 and getattr(s, "rod", None) is None and now - run[2] >= AIR_RETREAT_FLIP_AFTER
+                    and getattr(s, "trick_leg", None) != run[2] and s.air_trick_ok(now, me, v)):
+                s.trick_leg = run[2]
+                s.air_trick_start(now, act, "retreat")
+                s.note("air: way out, a boosted backflip")
             s.boost(act)
             s.att = ["pass", tid, round(b.pos.x, 1), round(b.pos.y, 1)]
             return
@@ -8790,6 +8907,9 @@ class Bot:
             s.rod, s.rod_next = ["to", now], now + fuelrod_times(s.game)[0]
             if s.game == "reach":
                 act.fire2 = False                    # (custom, Nov 15: no boost into the bomb's shot)
+        # (custom, Dec 2, drill 1) a long way in to him: chained backflips (Bot.air_chain_flip)
+        if d > AIR_CHAIN_LEG:
+            s.air_chain_flip(now, me, v, act, d, h - start_h)
         s.boost(act)
         s.att = ["run", tid, round(b.pos.x, 1), round(b.pos.y, 1)]
 
@@ -8962,7 +9082,9 @@ class Bot:
         if kind == "ghost":
             return REACH_GHOST_BOLT
         if kind == "banshee" and (getattr(s, "rod", None) is not None or s.reach_bomber()):
-            return REACH_BOMB_SPEED
+            # (custom, Dec 2: the bomb's measured speed, its craft flying at him: bomb_speed)
+            v = getattr(s, "air_vel_last", None)
+            return s.bomb_speed(v.length() if v is not None else 0.0)
         return None
 
     def fuel_rod(s, now, act):
@@ -9014,6 +9136,8 @@ class Bot:
                     s.rod = None                     # (it stays selected)
                 else:
                     r[:] = ["back", now]
+        elif r[0] == "flip":
+            pass        # (custom, Dec 2) the power shot's bomb goes from air_snap_bomb, after every guard (the review)
         elif kept:
             s.rod = None
         elif k >= back:
@@ -9038,6 +9162,71 @@ class Bot:
             on = s.bomb_aim_on = (tid, now)
         return now - on[1] <= AIR_BOMB_AIM_KEEP_S
 
+    def air_evade(s, now, me, v, tid, b, act):
+        """(custom, Dec 2, the owner approved the drill plans "Yes, all pilots") A kept-bomb Reach Banshee pilot under a
+        man's fire flips: a backflip (air_trick_start "evade", Power shot's trick, its own checks air_trick_ok) at most
+        every AIR_EVADE_EVERY while the craft's health or the pilot's shield fell within AIR_EVADE_HOT_S, or a man in
+        sight with a precision gun (AIR_EVADE_GUNS) within AIR_EVADE_AIM_R aims at it (his view within
+        banshee_miss.AIMED_R of its middle). The bomb first: no evade with a bomb under way (rod), a look at a man in
+        progress (bomb_release's clock, rel_on), or the bomb ready with its bombable man in reach; its power shot flips
+        with the bomb. Drill 3 (the owner's DMR at a flipping Banshee): 73% hits on it level, 49% while it flipped.
+        Live (28 bot rides, Nov 26 - Dec 1): against Normal and up 19 of 22 pilots died worn under 7%, over a median 26 s
+        from the first hit, never flipping. True when it flipped."""
+        left = v.get("left") if v is not None else None
+        vit = me.shield + me.health
+        hit = False
+        if isinstance(left, (int, float)) and not isinstance(left, bool):
+            hit = left < getattr(s, "evade_left", left) - 0.01
+            s.evade_left = float(left)
+        hit = hit or vit < getattr(s, "evade_vit", vit) - 0.02
+        s.evade_vit = vit
+        if hit:
+            s.evade_hit_t = now
+        hot = now - getattr(s, "evade_hit_t", -99.0) <= AIR_EVADE_HOT_S or s.air_aimed_at(now, me, v)
+        if hot:
+            s.evade_hot_seen = now                    # (air_under_fire: Movement's travel chain stands down)
+        if not hot or now - getattr(s, "trick_last", -99.0) < AIR_EVADE_EVERY or s.air_guard_busy(now):
+            return False
+        if getattr(s, "rod", None) is not None:
+            return False
+        if any(now - x[1] <= AIR_REL_GAP for x in (getattr(s, "rel_on", None) or {}).values()):
+            return False
+        if (now >= getattr(s, "rod_next", 0.0) and isinstance(tid, int) and getattr(s, "air_bomb_on", None) == tid
+                and dist(me.pos, b.pos) <= REACH_BOMB_R[1]):
+            return False
+        if not s.air_trick_ok(now, me, v):
+            return False
+        s.air_trick_start(now, act, "evade")
+        s.note("air: under fire, a backflip")
+        return True
+
+    def air_under_fire(s, now):
+        """(custom, Dec 2) The evade is active (air_evade found the pilot hit lately or aimed at, this tick or the
+        last few): read-only, for the other trick callers (the travel chain stands down; the run's power shot first)."""
+        return now - getattr(s, "evade_hot_seen", -99.0) <= 0.2
+
+    def air_aimed_at(s, now, me, v):
+        """(custom, Dec 2) A man in sight (per.visible_enemies) on foot with a precision gun (AIR_EVADE_GUNS) within
+        AIR_EVADE_AIM_R whose view passes within banshee_miss.AIMED_R of the craft's middle (air_evade)."""
+        snap = getattr(s, "air_snap", None)
+        if snap is None or v is None:
+            return False
+        q = v.get("pos")
+        c = q if isinstance(q, Vec) else Vec(*q[:3]) if q is not None else me.pos
+        for k in s.per.visible_enemies():
+            e = snap.player(k)
+            if (e is None or not e.alive or e.vehicle not in (None, -1) or e.weapon not in AIR_EVADE_GUNS
+                    or dist(e.pos, c) > AIR_EVADE_AIM_R):
+                continue
+            o = eye(e)
+            cp = math.cos(e.pitch)
+            d = (cp * math.cos(e.yaw), cp * math.sin(e.yaw), math.sin(e.pitch))
+            w = (c.x - o.x, c.y - o.y, c.z - o.z)
+            along = w[0] * d[0] + w[1] * d[1] + w[2] * d[2]
+            if along > 0.0 and w[0] ** 2 + w[1] ** 2 + w[2] ** 2 - along * along <= banshee_miss.AIMED_R ** 2:
+                return True
+        return False
+
     def air_vel(s, now, me):
         """(custom, Dec 1) A Reach Banshee pilot's own velocity from its places over AIR_VEL_WINDOW (kept each tick by
         air_snap_bomb), not me.vel: a rider's is its vehicle's move between two reads x 30 (tools/live_bots.py), 0 on a
@@ -9052,8 +9241,10 @@ class Bot:
             h.pop(0)
         t0, p0 = h[0]
         if now - t0 < AIR_VEL_WINDOW * 0.5:
+            s.air_vel_last = me.vel
             return me.vel
-        return (me.pos - p0) * (1.0 / (now - t0))
+        s.air_vel_last = v = (me.pos - p0) * (1.0 / (now - t0))   # (custom, Dec 2: for bomb_lead)
+        return v
 
     def air_view_note(s, now, act):
         """(custom, Dec 1) A Reach Banshee pilot's view after every guard (air_snap_bomb, each tick), for air_view_turn."""
@@ -9076,6 +9267,187 @@ class Bot:
         t0, y0, p0 = h[0]
         _, y1, p1 = h[-1]
         return math.hypot(wrap(y1 - y0), p1 - p0) / (now - t0)
+
+    def air_trick_ok(s, now, me, v):
+        """(custom, Dec 2) A kept-bomb Reach Banshee pilot (bomb_kept) may start a trick now: its trick decoded
+        (can_trick, tools/live_bots.py), none in the last AIR_TRICK_EVERY, upright (up z AIR_TRICK_UPRIGHT; not known:
+        taken as upright), AIR_TRICK_FLOOR over the floor and AIR_TRICK_ROOM under the map's roof (air_ceiling)."""
+        if not (getattr(s, "can_trick", False) and s.bomb_kept()) or now - getattr(s, "trick_last", -99.0) < AIR_TRICK_EVERY:
+            return False
+        if s.air_guard_busy(now):
+            return False
+        up = v.get("up") if v is not None else None
+        if up is not None and up[2] < AIR_TRICK_UPRIGHT:
+            return False
+        Ta = s.air_terrain()
+        if Ta.height_over(me.pos.x, me.pos.y, me.pos.z) < AIR_TRICK_FLOOR:
+            return False
+        # (the review, Dec 2) along the loop's path, not only over its start: the map's roof AIR_TRICK_ROOM over it at
+        # each point, no kill volume up to AIR_TRICK_RISE over it (soft kill boxes over structures: Boneyard's, under
+        # which a way out levels off), no no-fly box (vehicles.air_nofly)
+        vel = me.vel if me.vel is not None else Vec()
+        sp = math.hypot(vel.x, vel.y)
+        ux, uy = (vel.x / sp, vel.y / sp) if sp > 0.5 else (math.cos(me.yaw), math.sin(me.yaw))
+        fs = [k * max(sp, 4.0) * AIR_TRICK_T for k in (0.0, 0.33, 0.67, 1.0)]
+        xs, ys = [me.pos.x + ux * f for f in fs], [me.pos.y + uy * f for f in fs]
+        for x, y in zip(xs, ys):
+            room = s.air_ceiling(x, y, Ta) - me.pos.z
+            if math.isfinite(room) and room < AIR_TRICK_ROOM:
+                return False
+        T = s.T() if s.map is not None else None
+        if T is not None and hasattr(T, "kill_hit") and T.has_kill_volumes():
+            if any(T.kill_hit(xs, ys, me.pos.z + dz, safes=False).any() for dz in (0.0, AIR_TRICK_RISE / 2, AIR_TRICK_RISE)):
+                return False
+        for x0, y0, x1, y1, z0, z1 in vehicles.air_nofly(s.base_map()):
+            if (any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in zip(xs, ys))
+                    and me.pos.z + AIR_TRICK_RISE >= z0 and me.pos.z <= z1):
+                return False
+        return True
+
+    def air_guard_busy(s, now):
+        """(custom, Dec 2, the review) A flight guard has the stick: a stall / pocket recovery (air_rec), a way out of a
+        kill volume (oob_out) or a backtrack (air_back), each until its own end time."""
+        for name, k in (("air_rec", 1), ("oob_out", 1), ("air_back", 1)):
+            g = getattr(s, name, None)
+            if g is not None and len(g) > k and isinstance(g[k], (int, float)) and now < g[k]:
+                return True
+        return False
+
+    def air_trick_start(s, now, act, kind):
+        """(custom, Dec 2) The trick pressed now and held AIR_TRICK_HOLD with the stick forward (a backflip): kind "power"
+        (the power shot) or "retreat" (the way out's boosted backflip). air_trick_hold keeps it the ticks after."""
+        s.trick_last, s.trick_until, s.trick_kind = now, now + AIR_TRICK_HOLD, kind
+        act.trick, act.forward, act.strafe = True, 1.0, 0.0
+
+    def air_trick_hold(s, now, act):
+        """(custom, Dec 2) A trick under way (air_trick_start): held, the stick forward, after every guard (air_snap_bomb).
+        (The review, Dec 2) the guards keep the stick: a guard under way (air_guard_busy) ends it, and so does one that
+        eased the throttle on a retreat flip's first tick (it was pressed in air_pass, before them)."""
+        if now >= getattr(s, "trick_until", 0.0):
+            return
+        if s.air_guard_busy(now) or (getattr(s, "trick_kind", None) == "retreat"
+                                     and getattr(s, "trick_last", None) == now and act.forward < 1.0):
+            s.trick_until, act.trick = 0.0, False
+            s.note("air: a guard took the stick, no trick")
+            return
+        act.trick, act.forward, act.strafe = True, 1.0, 0.0
+
+    def air_foe_near(s, now, me, r, fresh=AIR_ORBIT_FRESH):
+        """(custom, Dec 2) A living enemy the pilot's beliefs hold from the last `fresh` s within r of it (3D)."""
+        snap = getattr(s, "air_snap", None)
+        for k, b in s.per.beliefs.items():
+            if not isinstance(k, int) or now - b.t > fresh or dist(me.pos, b.pos) >= r:
+                continue
+            p = snap.player(k) if snap is not None else None
+            if p is not None and (not p.alive or p.team == me.team):
+                continue
+            return True
+        return False
+
+    def air_chain_flip(s, now, me, v, act, left, over=0.0):
+        """(custom, Dec 2, the owner's drill 1: "Momentum chaining, good movement for crossing the map, not shooting") A
+        kept-bomb Reach Banshee pilot crossing the map (air_seek, a long run's way in) chains backflips: with `left` u
+        flat still to go (AIR_CHAIN_LEG or more), its way within AIR_CHAIN_STRAIGHT of its travel, no enemy within
+        AIR_CHAIN_CLEAR, every AIR_CHAIN_EVERY s (his friend's 2.03-2.25 s), the trick's own rules met (air_trick_ok).
+        Between flips, `over` u over the leg's height (more than AIR_CHAIN_OVER), the nose down as his (about 24 deg):
+        each loop climbs about 8.6 u. True when a flip started now."""
+        if left < AIR_CHAIN_LEG or not s.bomb_kept() or getattr(s, "rod", None) is not None:
+            return False
+        if now >= getattr(s, "trick_until", 0.0) and over > AIR_CHAIN_OVER:
+            act.pitch = min(act.pitch, AIR_CHAIN_DIVE)
+        vel = me.vel if me.vel is not None else Vec()
+        sp = math.hypot(vel.x, vel.y)
+        way = math.atan2(vel.y, vel.x) if sp > 2.0 else me.yaw
+        if (abs(wrap(act.yaw - way)) > AIR_CHAIN_STRAIGHT or now - getattr(s, "trick_last", -99.0) < AIR_CHAIN_EVERY
+                or s.air_under_fire(now)        # (the evade's flips first, as agreed: Bot.air_evade)
+                or s.air_foe_near(now, me, AIR_CHAIN_CLEAR) or not s.air_trick_ok(now, me, v)):
+            return False
+        s.air_trick_start(now, act, "chain")
+        s.note("air: crossing, a chained backflip")
+        return True
+
+    def air_orbit(s, now, me, tid, b, act, v, flat, h, run):
+        """(custom, Dec 2, the owner's drill 4: "Drift Flipping, Orbital Strafing", his friend "Keeping his target in
+        his reticle/sight on me the entire time while moving around the base"; the owner: RB "can be used as
+        repositioning, while it recharges") A kept-bomb Reach Banshee pilot circles its man between bombs, not the way
+        out and back: the view on him (his feet, where the bomb goes), the stick sideways carrying the craft round at
+        AIR_ORBIT_R flat and AIR_ORBIT_H over him, its throttle holding the radius, chained flips (air_trick_ok), boost
+        (LT, the bots' fire2) only well outside the radius. While its bomb recharges (to AIR_ORBIT_READY_EARLY before
+        ready), or ready with no line to him and he is not the bombable man (at most AIR_ORBIT_LINE_MAX_S a man). Its
+        man seen within AIR_ORBIT_FRESH, AIR_ORBIT_MAX_R flat or nearer, from AIR_ORBIT_START flat on a way out or
+        AIR_ORBIT_R - 3 on a run; once circling, kept down to AIR_ORBIT_NEAR. The side it slides to AIR_ORBIT_SIDE_OPEN
+        u open (fly_probe), else the other side (switched at most every AIR_ORBIT_TURN_S); both shut, no circle. RB, the
+        owner's tighter turns, is not decoded (maps/_inputs/reach.json) and not used. True when it took the stick."""
+        st = getattr(s, "air_orbit_st", None)
+        if (not s.bomb_kept() or not isinstance(tid, int) or getattr(s, "rod", None) is not None
+                or now < getattr(s, "air_hot_until", 0.0) or s.air_guard_busy(now)
+                or now - b.t > AIR_ORBIT_FRESH or flat > AIR_ORBIT_MAX_R):
+            s.air_orbit_st = None
+            return False
+        ready = getattr(s, "rod_next", 0.0)
+        why = None
+        if now < ready - AIR_ORBIT_READY_EARLY:
+            why = "the bomb recharging"
+        elif now >= ready and getattr(s, "air_bomb_on", None) != tid and not s.air_line_clear(now, me, b.pos):
+            ln = getattr(s, "air_orbit_line", None)
+            if ln is None or ln[0] != tid:
+                ln = s.air_orbit_line = (tid, now)
+            if now - ln[1] <= AIR_ORBIT_LINE_MAX_S:
+                why = "for a line"
+        on = st is not None and st[0] == tid
+        if not on and run[0] == "out" and now - run[2] < AIR_ORBIT_OUT_AFTER:
+            why = None
+        if why is None or flat < (AIR_ORBIT_NEAR if on else (AIR_ORBIT_START if run[0] == "out" else AIR_ORBIT_R - 3.0)):
+            s.air_orbit_st = None
+            return False
+        ya, pa = angles_to(eye(me), b.pos)
+        Ta = s.air_terrain()
+        if hasattr(Ta, "fly_clear"):
+            floor = me.pos.z - h
+            avoid = (Ta.oob_avoid() if hasattr(Ta, "oob_avoid") else []) + \
+                [("box",) + tuple(bx) for bx in vehicles.air_nofly(s.base_map())]
+
+            def open_(d):
+                return s.fly_probe(Ta, me.pos, ya + d * math.pi / 2, AIR_ORBIT_SIDE_OPEN, floor, avoid) >= AIR_ORBIT_SIDE_OPEN
+        else:
+            def open_(d):
+                return True
+        side = st[2] if on else s.rng.choice((-1.0, 1.0))
+        since = st[1] if on else now
+        turned = st[3] if on else now - AIR_ORBIT_TURN_S
+        if not open_(side):
+            if not open_(-side):
+                s.air_orbit_st = None
+                s.note("air: no room to circle him")
+                return False
+            if on and now - turned < AIR_ORBIT_TURN_S:
+                s.air_orbit_st = None
+                s.note("air: no room to circle him")
+                return False
+            side, turned = -side, now
+            s.note("air: circling the other way, that side shut")
+        s.air_orbit_st = (tid, since, side, turned)
+        hz = (me.pos.z - b.pos.z) - AIR_ORBIT_H
+        fwd = max(-0.6, min(1.0, (flat - AIR_ORBIT_R) * AIR_ORBIT_GAIN))
+        if hz > 2.0:
+            fwd = max(fwd, 0.3)          # (the view is down on him: forward is down)
+        elif hz < -3.0:
+            fwd = min(fwd, 0.0)          # (and back is up)
+        act.yaw, act.pitch, act.forward, act.strafe = ya, pa, fwd, side
+        act.fire = False                 # (the trigger is the kept bomb's)
+        act.fire2 = now < getattr(s, "fire2_until", 0.0)
+        if flat - AIR_ORBIT_R > AIR_ORBIT_BOOST_ERR and s.boost_open(me, v, ya):
+            act.fire2 = True
+        if (hz < 0.5 and now - getattr(s, "trick_last", -99.0) >= AIR_CHAIN_EVERY and not s.air_under_fire(now)
+                and s.air_trick_ok(now, me, v)):
+            s.air_trick_start(now, act, "orbit")
+            s.note("air: circling him, a backflip")
+        s.boost(act)
+        if run[0] != "in":
+            run[:] = ["in", tid, now, me.yaw]         # (its end: the dive on him)
+        s.att = ["orbit", tid, round(b.pos.x, 1), round(b.pos.y, 1)]
+        s.note("air: circling him, " + why)
+        return True
 
     def bomb_kept(s):
         """(custom, Nov 25) A Reach Banshee's pilot that keeps its bomb selected (fuel_rod): the cycle decoded."""
@@ -9113,12 +9485,51 @@ class Bot:
         he walked 1.1-1.7 u in the flight, the bomb 1.2-2.4 u behind him, 1 kill. pos as given off a Reach bomber."""
         if s.game != "reach" or not s.reach_bomber() or vel is None:
             return pos
-        t = dist(origin, pos) / REACH_BOMB_SPEED + 0.05
+        # (custom, Dec 2) the bomb's measured speed (bomb_speed): its own and the craft's along the line (air_vel_last,
+        # this pilot's own speed from its places), not a flat REACH_BOMB_SPEED: that made the lead's flight ~1.6x long
+        d = dist(origin, pos)
+        mv = getattr(s, "air_vel_last", None)
+        along = 0.0
+        if mv is not None and d > 1e-6:
+            along = (mv.x * (pos.x - origin.x) + mv.y * (pos.y - origin.y) + mv.z * (pos.z - origin.z)) / d
+        t = d / s.bomb_speed(along) + 0.05
         lx, ly = vel.x * t, vel.y * t
         n = math.hypot(lx, ly)
         if n > AIR_BOMB_LEAD_CAP:
             lx, ly = lx * AIR_BOMB_LEAD_CAP / n, ly * AIR_BOMB_LEAD_CAP / n
         return pos + Vec(lx, ly, 0.0)
+
+    @staticmethod
+    def bomb_speed(along):
+        """(custom, Dec 2) A Reach Banshee bomb's mean speed out to about 20 u (u/s): REACH_BOMB_V0 + REACH_BOMB_CARRY x
+        the craft's velocity along its line, less REACH_BOMB_SLOW, never under REACH_BOMB_MIN_V (a craft flying away)."""
+        return max(REACH_BOMB_MIN_V, REACH_BOMB_V0 + REACH_BOMB_CARRY * along - REACH_BOMB_SLOW)
+
+    @staticmethod
+    def bomb_line(fwd, yaw, pitch):
+        """(custom, Dec 2) The unit line a Reach Banshee's bomb leaves on (x, y, z): along the view (yaw, pitch) within
+        AIR_BOMB_LINE_CONE of the craft's nose fwd; past it, that far off the nose toward the view. fwd None: the view."""
+        cp = math.cos(pitch)
+        V = (cp * math.cos(yaw), cp * math.sin(yaw), math.sin(pitch))
+        if fwd is None or len(fwd) != 3:
+            return V
+        n = math.sqrt(sum(c * c for c in fwd))
+        if n < 1e-6:
+            return V
+        N = tuple(c / n for c in fwd)
+        th = math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(N, V)))))
+        if th <= AIR_BOMB_LINE_CONE or th < 1e-6:
+            return V
+        a, b = math.sin(th - AIR_BOMB_LINE_CONE) / math.sin(th), math.sin(AIR_BOMB_LINE_CONE) / math.sin(th)
+        L = tuple(a * x + b * y for x, y in zip(N, V))
+        m = math.sqrt(sum(c * c for c in L))
+        return tuple(c / m for c in L)
+
+    def bomb_cone_miss(s, o, fwd, yaw, pitch, point):
+        """(custom, Dec 2) How far (u) the bomb's line (bomb_line) passes from point, at point's distance from o."""
+        L = s.bomb_line(fwd, yaw, pitch)
+        d = dist(o, point)
+        return dist(Vec(o.x + L[0] * d, o.y + L[1] * d, o.z + L[2] * d), point)
 
     def patrol_point(s, me):
         """Where a vehicle goes when its trip is over and it cannot get out: the latest enemy it knows of, else the
@@ -11969,6 +12380,30 @@ class Bot:
             return
         mv = s.air_vel(now, me)          # (custom, Dec 1: every tick, its places kept for the speed, air_vel)
         s.air_view_note(now, act)        # (custom, Dec 1: and its view, for the steady look, bomb_release)
+        s.air_trick_hold(now, act)       # (custom, Dec 2: a trick under way held, after every guard)
+        r = getattr(s, "rod", None)
+        if r is not None and r[0] == "flip":
+            # (custom, Dec 2) the power shot's bomb AIR_POWER_DELAY after its backflip's press, here after every guard
+            # (as the kept bomb's own shot) along the view bomb_release passed. (The review, Dec 2) not past the trick's
+            # hold, nor with a guard on the stick: given up, the bomb ready again (the next look's checks all over)
+            k = now - r[1]
+            cone_off = False
+            if k >= AIR_POWER_DELAY and len(r) > 4:
+                # (custom, Dec 2) the flip's nose has risen since the press: its line by the nose's cone off his led point
+                vv = next((x for x in snap.vehicles if x["handle"] == me.vehicle), None)
+                fwd = vv.get("fwd") if vv is not None else None
+                cone_off = (fwd is not None and len(fwd) == 3
+                            and s.bomb_cone_miss(eye(me), fwd, r[2], r[3], Vec(*r[4])) > AIR_BOMB_CONE_MISS)
+            if k > AIR_TRICK_HOLD or s.air_guard_busy(now) or cone_off:
+                s.rod, s.rod_next = None, now
+                s.note("air: power shot given up, the bomb kept")
+            elif k >= AIR_POWER_DELAY:
+                if len(r) > 3:
+                    act.yaw, act.pitch = r[2], r[3]
+                r[:] = ["shot", now]
+                act.cycle, act.fire, act.fire2 = False, True, False
+                s.note("air: power shot, the bomb away")
+            return
         if (getattr(s, "rod", None) is not None or now < getattr(s, "rod_next", 0.0)
                 or not getattr(s, "can_cycle", True)):
             return
@@ -12008,6 +12443,27 @@ class Bot:
                     if not s.bomb_release(now, me, v, e, d, ya, pa, r, act):
                         continue
                 s.rod_next = now + fuelrod_times(s.game)[0]
+                if sel is not None and now - sel >= fuelrod_times(s.game)[1] and s.air_trick_ok(now, me, v):
+                    if AIR_POWER_DELAY <= 0.0:
+                        # (custom, Dec 2, the drill match) the power shot's bomb on its backflip's own press: the flip
+                        # adds the bomb no speed of its own (its speed less the craft's along its line: a median 15.4
+                        # u/s, no link to the pitch rate, r 0.06; the "faster" is the craft's speed, bomb_speed), and
+                        # the rising nose pushes its line past the nose's cone (AIR_BOMB_LINE_CONE): the bots' power shots
+                        # a tick after the press killed 6 of 32, their plain bombs 15 of 26
+                        s.rod = ["shot", now]
+                        s.air_trick_start(now, act, "power")
+                        act.cycle, act.fire, act.fire2 = False, True, False
+                        s.note("air: power shot, the bomb with the flip's press")
+                        return
+                    # (custom, Dec 2) the power shot: the backflip pressed now, its bomb AIR_POWER_DELAY on (fuel_rod
+                    # "flip"), while the flip begins; the aim is the same (bomb_release passed), kept through the
+                    # guards (air_pass bomb_up); its led point kept for the nose's cone at the shot
+                    led = s.bomb_lead(o, e.pos, game_vel(e))
+                    s.rod = ["flip", now, act.yaw, act.pitch, (led.x, led.y, led.z)]
+                    s.air_trick_start(now, act, "power")
+                    act.cycle, act.fire, act.fire2 = False, False, False
+                    s.note("air: power shot, the flip first")
+                    return
                 if sel is not None and now - sel >= fuelrod_times(s.game)[1]:
                     # (custom, Nov 25) the bomb kept selected (fuel_rod): its shot this tick
                     s.rod = ["shot", now]

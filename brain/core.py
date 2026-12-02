@@ -174,5 +174,8 @@ class Action:
                               # sent where decoded, maps/_inputs/<game>.json "fire2")
     cycle: bool = False       # a press of the weapon cycle: Reach's Banshee fuel rod is cycled to (shared.h
                               # HB_BTN_CYCLE; sent where decoded, maps/_inputs/<game>.json "cycle")
+    trick: bool = False       # (custom, Dec 2) an aircraft's trick (Reach's Banshee: the jump button in a vehicle, +0x08
+                              # bit 20, maps/_inputs/reach.json "trick"; with the stick forward a backflip, sideways a
+                              # roll). Sent where decoded
     lunge_at: int = -1        # the player id a sword / hammer / melee press locks onto: its red reticle's target, which
                               # the game's lunge needs in the action (shared.h HB_TARGET_SHIFT; issue #3)

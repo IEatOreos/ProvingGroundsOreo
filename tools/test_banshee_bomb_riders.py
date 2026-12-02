@@ -247,7 +247,28 @@ class BombKeptTests(unittest.TestCase):
         snap.vehicles[0]["fwd"] = (-0.77, 0.64, -0.6)            # (~40 deg off him left/right, nose down)
         self.aim_on(b, me, act, snap, secs=0.6)                  # (past the Dec 1 settle)
         self.assertFalse(act.fire)
-        self.assertIn("air: bomb held, the nose not on him yet", b.notes)
+        # (Dec 2: that far off, the bomb's own cone holds it first, Bot.bomb_off_cone)
+        self.assertIn("air: bomb held, him outside the bomb's cone", b.notes)
+
+    def test_a_man_outside_the_bombs_cone_holds_it(self):
+        """(custom, Dec 2) The bomb leaves within about 21 deg of the nose (the owner's drill): a man more than
+        AIR_BOMB_CONE (30 deg) off the nose from its muzzle is not bombed (170 bot bombs: 0 kills of 16 past 30 deg);
+        25 deg off, it goes."""
+        self.assertAlmostEqual(math.degrees(B.AIR_BOMB_CONE), 30.0)
+        foe = Vec(-12.0, 0.0, 0.0)
+        for deg_up, want in ((35.0, False), (25.0, True)):
+            b, me, snap, act = setup(foe)
+            b.seat_since, b.bomb_sel = 40.0, 45.0
+            b.air_run = ["in", 1, 49.0, math.pi]
+            mz = me.pos + Vec(0, 0, 0)
+            to = foe - mz
+            down = math.atan2(-to.z, math.hypot(to.x, to.y))           # (the man ~37 deg under the craft)
+            p = -down + math.radians(deg_up)                           # (the nose deg_up over the line to him)
+            snap.vehicles[0]["fwd"] = (-math.cos(p), 0.0, math.sin(p))
+            self.aim_on(b, me, act, snap, secs=1.5)
+            self.assertEqual(act.fire, want, deg_up)
+            if not want:
+                self.assertIn("air: bomb held, him outside the bomb's cone", b.notes)
 
     def test_the_body_above_the_view_still_bombs(self):
         """(Nov 26, live traces) A Reach Banshee's body sits 15-25 deg above the view: on him left/right, the bomb goes."""
@@ -328,7 +349,7 @@ class BombKeptTests(unittest.TestCase):
         feet = Vec(-12.0, 0.0, 0.0)
         self.assertEqual(b.bomb_lead(o, feet, Vec()), feet)                       # standing: his feet
         p = b.bomb_lead(o, feet, Vec(0.0, 2.0, 0.0))                             # walking 2 u/s across
-        t = math.dist((o.x, o.y, o.z), (feet.x, feet.y, feet.z)) / B.REACH_BOMB_SPEED + 0.05
+        t = math.dist((o.x, o.y, o.z), (feet.x, feet.y, feet.z)) / B.Bot.bomb_speed(0.0) + 0.05   # (Dec 2: measured)
         self.assertAlmostEqual(p.y, 2.0 * t, places=6)
         self.assertEqual((p.x, p.z), (feet.x, feet.z))
         p = b.bomb_lead(o, feet, Vec(0.0, 40.0, 0.0))                            # (a vehicle's speed: capped)
