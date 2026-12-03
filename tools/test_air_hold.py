@@ -249,5 +249,48 @@ class Live(unittest.TestCase):
         self.assertEqual(self.lb.air_table(self.A, self.snap, True), {})     # (destroyed: gone from the list)
 
 
+class ArCap(unittest.TestCase):
+    """(custom, Dec 2, the owner: "Cap at 30 u") no AR shot at a Banshee's crew past AR_BANSHEE_R (Bot.air_hold_fire)."""
+
+    def setUp(self):
+        from brain.bot import AR_BANSHEE_R, Belief, Bot
+        from brain.core import PlayerState, Snapshot, Vec
+        self.R = AR_BANSHEE_R
+        self.me = PlayerState(0, 0, "bot", Vec(), weapon="assault_rifle")
+        self.far = PlayerState(1, 1, "pilot", Vec(AR_BANSHEE_R + 5, 0, 5), vehicle=7)
+        self.near = PlayerState(3, 1, "pilot2", Vec(AR_BANSHEE_R - 8, 0, 5), vehicle=8)
+        self.fal = PlayerState(4, 1, "falcon", Vec(AR_BANSHEE_R + 10, 0, 5), vehicle=9)
+        self.snap = Snapshot(50.0, [self.me, self.far, self.near, self.fal],
+                             vehicles=[dict(BANSHEE, pos=(self.far.pos.x, 0, 5)),
+                                       dict(BANSHEE, handle=8, pos=(self.near.pos.x, 0, 5)),
+                                       dict(FALCON, pos=(self.fal.pos.x, 0, 5))])
+        self.snap.air_kills = None                        # (no hold table: only the cap)
+        self.b = Bot(0, 0, prof("novice"), {"name": "reach_test"}, random.Random(5))
+        for p in (self.far, self.near, self.fal):
+            self.b.per.beliefs[p.id] = Belief(p.pos, Vec(), 50.0, True, "eyes")
+
+    def test_past_the_cap_with_the_ar(self):
+        self.assertTrue(self.b.air_hold_fire(50.0, self.me, self.snap, 1))
+        self.assertFalse(self.b.air_hold_fire(50.0, self.me, self.snap, 3))     # (within 30 u: fire)
+        self.assertFalse(self.b.air_hold_fire(50.0, self.me, self.snap, 4))     # (a Falcon: not capped)
+
+    def test_other_guns_and_every_difficulty(self):
+        from dataclasses import replace as rep
+        self.assertFalse(self.b.air_hold_fire(50.0, rep(self.me, weapon="dmr"), self.snap, 1))
+        self.assertFalse(self.b.air_hold_fire(50.0, rep(self.me, weapon="magnum"), self.snap, 1))
+        from brain.bot import Bot
+        for tier in ("average", "top", "demon", "noble"):
+            b = Bot(0, 0, prof(tier), {"name": "reach_test"}, random.Random(5))
+            self.assertTrue(b.air_hold_fire(50.0, self.me, self.snap, 1), tier)
+
+    def test_no_fight_on_him_but_the_launcher_search_counts_him(self):
+        scores = {("fight", 1): 2.0, ("fight", 3): 1.0}
+        self.b.air_hold_scores(50.0, self.me, self.snap, scores)
+        self.assertEqual(list(scores), [("fight", 3)])
+        self.assertEqual(self.b.enemy_vehicle(50.0, self.me, self.snap)[1], 3)   # (the nearest: the cap leaves 1 in)
+        self.snap.players.remove(self.near)
+        self.assertEqual(self.b.enemy_vehicle(50.0, self.me, self.snap)[1], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

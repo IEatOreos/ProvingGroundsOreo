@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### No AR shots at a Banshee past 30 u, 2026-12-02
+
+The owner: "Would it be easier to make them only shoot ar's within 15u? At banshees". Then, after 15 u turned out to leave only 10% of their fire: "Cap at 30 u".
+
+**Why:** in `trace_reach_forge_halo_20261202-204808` (all Easy), the bots fired 1,983 AR rounds at flown Banshees at a median 30 u, half of them from farther than that.
+
+**Change (`brain/bot.py`):**
+- `Bot.ar_too_far`: an enemy flying a Banshee farther than `AR_BANSHEE_R` (30 u) from a bot on foot with the Assault Rifle in hand (`AR_CAP_GUNS`).
+- `Bot.air_hold_fire` combines that with the aircraft hold fire (`air_hold`). It replaces `air_hold` where a shot is chosen:
+  - target picking (`pick_target`);
+  - the fight goals (`air_hold_scores`);
+  - a patrol's shot.
+- The bot then fights whoever else it sees, or goes on with its goal.
+- Every difficulty. Other guns (DMR, magnum ...) and the Falcon are not capped.
+- The search for a launcher to use on a vehicle (`enemy_vehicle`, `vehicle_mission`) still counts the far Banshee.
+- Within 30 u the AR fires as before, with the Banshee misses from earlier today.
+
+**Validation:**
+- `tools/test_air_hold.py` has 3 new tests:
+  - capped past 30 u, not within it, and not for a Falcon;
+  - not for the DMR or magnum, and capped at every difficulty;
+  - no fight goal on him, while the launcher search still counts him.
+- The full suite ran 2092 tests. The same 5 fail as before this change (the 2 `test_layout_lifts` and 3 `test_bot_sim` Population failures).
+- Not yet tested in game.
+
 ### Banshee misses cover the Assault Rifle too, 2026-12-02
 
 The owner asked "What is the accuracy of an easy bot with an assault rifle", then "Trace the current match and see the easy bots accuracy on the banshees", then "Yes, add the AR".

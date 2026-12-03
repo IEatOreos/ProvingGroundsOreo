@@ -1017,6 +1017,13 @@ AIR_GUN_R = 1.5       # u: an aircraft's guns fire with its nose this near his m
 # AIR_SELF_DEFENCE_S s ("Yes, in self-defence")
 AIR_HOLD_KINDS = {"banshee", "falcon"}
 AIR_SELF_DEFENCE_S = 3.0
+# (custom, Dec 2, the owner: "Would it be easier to make them only shoot ar's within 15u? At banshees", then "Cap at
+# 30 u") a bot on foot with the Assault Rifle in hand takes no shot at a Banshee's crew farther than AR_BANSHEE_R
+# (Bot.air_hold_fire): no target, fight or patrol shot on him. Every difficulty. Live Forge World 20261202-204808,
+# all Easy: 1,983 AR rounds at flown Banshees, median 30 u, half of them past 30 u. Its search for a launcher
+# (vehicle_mission, enemy_vehicle) still counts him
+AR_BANSHEE_R = 30.0
+AR_CAP_GUNS = ("assault_rifle",)
 # (custom) Bot.air_pass under a low roof: a run's start height at most the room under it (air_ceiling) less AIR_ROOM_SPARE,
 # never under AIR_ROOM_MIN over the floor
 AIR_ROOM_SPARE, AIR_ROOM_MIN = 1.0, 4.0
@@ -2608,9 +2615,27 @@ class Bot:
             return False                                   # (it is hitting us: we shoot back)
         return table.get(e.vehicle, {}).get(me.team, 0) < need
 
+    def ar_too_far(s, me, snap, k):
+        """(custom, Dec 2) Enemy k flies a Banshee farther than AR_BANSHEE_R from this bot, on foot with the Assault
+        Rifle in hand (AR_CAP_GUNS)."""
+        if me.weapon not in AR_CAP_GUNS or me.vehicle not in (None, -1):
+            return False
+        e = snap.player(k) if isinstance(k, int) else None
+        if e is None or e.vehicle in (None, -1) or e.team == me.team:
+            return False
+        v = next((x for x in snap.vehicles if x.get("handle") == e.vehicle), None)
+        return (v is not None and vehicles.kind_of(v.get("kind")) == "banshee"
+                and dist(me.pos, e.pos) > AR_BANSHEE_R)
+
+    def air_hold_fire(s, now, me, snap, k):
+        """(custom, Dec 2) No shot on enemy k: an aircraft's crew held (air_hold), or a Banshee past the AR's cap
+        (ar_too_far)."""
+        return s.air_hold(now, me, snap, k) or s.ar_too_far(me, snap, k)
+
     def air_hold_scores(s, now, me, snap, scores):
-        """(custom, Nov 24) decide's last word: no fight goal on an aircraft's crew this bot holds fire on (air_hold)."""
-        for key in [k for k in scores if k[0] == "fight" and s.air_hold(now, me, snap, k[1])]:
+        """(custom, Nov 24) decide's last word: no fight goal on an aircraft's crew this bot holds fire on (air_hold;
+        (custom, Dec 2) or a Banshee past the AR's cap: air_hold_fire)."""
+        for key in [k for k in scores if k[0] == "fight" and s.air_hold_fire(now, me, snap, k[1])]:
             del scores[key]
 
     def anti_vehicle_gun(s, me):
@@ -4487,7 +4512,7 @@ class Bot:
             s.unstuck(now, me, act, snap)
             return act
         patrol_target = None
-        patrol_seen = [k for k in s.per.visible_enemies() if not s.air_hold(now, me, snap, k)] \
+        patrol_seen = [k for k in s.per.visible_enemies() if not s.air_hold_fire(now, me, snap, k)] \
             if kind == "patrol" else []                      # (custom, Nov 24: an aircraft's held crew left out)
         on_way = s.on_way_target(now, me, snap, kind, arg)   # (custom: a Demon's errand with a man in view, below)
         carry_shot = s.carrier_shot(now, me, snap, kind, arg) if on_way is None and kind != "fight" else None
@@ -5358,7 +5383,8 @@ class Bot:
         4.5 and 4.8: a switch costs a re-acquire). the player's Settlement game: the threat bonuses
         swung past 25% every second in a 13-player lobby; Legendary bots switched twice as often as
         Easy ones, won 11% of their fights to Easy's 26% and their team finished last."""
-        seen = [k for k in seen if not s.air_hold(now, me, snap, k)]   # (custom, Nov 24: an aircraft's crew held)
+        seen = [k for k in seen if not s.air_hold_fire(now, me, snap, k)]   # (custom, Nov 24: an aircraft's crew held;
+        # Dec 2: a Banshee past the AR's cap)
         if not seen:
             return None
         scored = {k: s.threat(now, me, snap, k) for k in seen}
