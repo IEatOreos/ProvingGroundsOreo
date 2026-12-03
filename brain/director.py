@@ -14,7 +14,7 @@ from . import profiles
 import math
 import random
 from .core import PlayerState, Vec, dist
-from .bot import Bot, Order, VEHICLE_TRIP, GETAWAY_PARK_R
+from .bot import Bot, Order, VEHICLE_TRIP, GETAWAY_PARK_R, CARRY_R
 from .callouts import Call, VoiceChannel, TIMING, LISTENER_BUSY
 from .modes import NEW_MODES
 from .match import posture, tempo, one_flag_posture, Posture
@@ -40,6 +40,12 @@ INV_COMMIT = 30.0           # an Invasion attack keeps its territory at least th
 # home (custom, Nov 10: intercepts, CUT_* below; upstream sent one CUTOFF_AHEAD u ahead with three or more). False:
 # the play before (A/B)
 CARRY_PLAY, CUTOFF = True, True
+# (custom, Dec 2, owner: "if the enemy flag is pulled and your teammate is carrying it or dies with it, majority of the
+# team becomes runners or escorts") CTF: our carrier (not in a standoff) gets escorts till he and they are more than
+# half our living team; their flag dropped, its runners and escorts the same (role_slots). These escorts are picked
+# stronger first, ESCORT_TIER_STEP of cost a carry_priority step (Demon about 18 u ahead of Normal), and a bot that
+# leads a Packhunter group first of all ("make the leader an escort or runner so theyll follow": assign_roles)
+CARRY_MAJORITY, ESCORT_TIER_STEP = True, 0.15
 CTF_DEFEND_LEAD = 2         # (custom, Nov 9) CTF: one defender only this many captures ahead or more (role_slots)
 # (custom, Nov 29, the owner: "I want no defenders unless its the last minute and were ahead. I want everyone
 # attacking") Assault with a goal of theirs to plant on (Neutral Bomb, Multi Bomb): no defender on our goal; the
@@ -123,6 +129,10 @@ PRONG_NAV_DETOUR = 2.5     # a prong's way by the nav at most this many times th
 # LANE_KEEP_S per territory; attackers with posts within LANE_NEAR of it take them in turn
 LANE_R, LANE_ANGLE, LANE_KEEP_S, LANE_NEAR = 14.0, math.radians(60.0), 30.0, 15.0
 LANE_PHASES = (2,)          # the Invasion phases whose push takes the flanks (assign_roles: phase 1 rushes straight)
+# (custom, Nov 30, the owner: "I get the only one bot on the hill thing but the teammates should still be in the
+# vincintity") King of the Hill's watch spots round the hill (Director.overlooks): power positions within this (16 u
+# before; Reflection's teammates were a median 9-12 u off the hill, under 10 u 40-59% of the time)
+KING_WATCH_R = 10.0
 BLITZ_MODES = ("ctf", "assault", "stockpile", "king", "headhunter")    # (+ Invasion attacking; desperate says why not others)
 # (custom, Nov 23) Reach's one-bomb Assault (Director.bomb_push): the attackers all in with BOMB_LAST_S or less on the
 # clock (and in sudden death), with their bomb within BOMB_SITE_R of its goal, or with BOMB_DEAD_SHARE of the defenders
@@ -149,6 +159,10 @@ PACK_FOLLOW = SQUAD_SIZE - 1
 KD_ESCORT_R = 20.0
 KD_DIED_R = 8.0
 KD_APART = 5.0           # u: two KD Warriors of ours never hold one spot
+# (custom, Nov 30, the owner: "if a bot in a hotspot got 3 or more kills at that spot it will go back") KD_KEEP_KILLS
+# kills or more in a life at its spot (standing within KD_DIED_R of it, track_events' kill credit): dead there, the
+# next life the same spot, not another
+KD_KEEP_KILLS = 3
 
 
 def defense_down(them):
@@ -882,7 +896,7 @@ class Director:
                 continue
             spawn = len(f) > 3 and f[3] is not None
             p = snap.player(b.id)
-            if b.id in driving or now >= f[2] or (spawn and f[3] not in due) or (not spawn and not any(
+            if b.id in driving or now >= f[2] or s.hill_scorer(b, snap) or (spawn and f[3] not in due) or (not spawn and not any(
                     n == f[1] and dist(q, f[0]) < 1.5 for n, q in lying)) or (
                     p is not None and b.pressing(p, snap) and not s.press_fetch_ok(p, f[0], snap)):
                 b.fetch = None
@@ -903,6 +917,10 @@ class Director:
                     continue
                 if n in kd_only and not profiles.kd_warrior(b.p):
                     continue
+                if getattr(b, "rearm_skip", {}).get((round(q.x), round(q.y)), 0.0) > now:
+                    continue        # (custom, Nov 30) it gave that spot up lately (Bot.drop_fetch_at): not sent back
+                if s.hill_scorer(b, snap):
+                    continue        # (custom, Nov 30) the bot posted on the hill goes to the hill (hill_scorer)
                 fixed_high = profiles.fixed_high(b.p)
                 radius = LEGENDARY_POWER_RUN_R if fixed_high else POWER_RUN_R
                 distance = dist(p.pos, q)
@@ -933,6 +951,17 @@ class Director:
             return not T.inside(q.x, q.y) or bool(T.reaches(a, q, human=True))
         except Exception:
             return True
+
+    @staticmethod
+    def hill_scorer(b, snap):
+        """(custom, Nov 30, the owner: "get to the hill faster. They stall making decisions") King of the Hill: b is the
+        bot posted on the hill (its order's point in it). No power run for it (power_runs): live Reflection
+        20261130-195130, the run scored 2.1-2.4 over the hill's 1.7-1.9 and the scorer went for the guns round the hill
+        (first bot on a moved hill 10-40 s after it moved)."""
+        o = getattr(b, "order", None)
+        return (getattr(snap, "mode", None) == "king" and getattr(snap, "hill", None) is not None and o is not None
+                and o.role == "defender" and o.point is not None
+                and dist(o.point, snap.hill) < (getattr(snap, "hill_r", None) or 2.5) + 0.5)
 
     def press_fetch_ok(s, p, q, snap):
         """May an attacker on the clock (Bot.pressing) go for a power weapon at q? Only one right by it (POWER_PRESS_R) or
@@ -968,6 +997,10 @@ class Director:
             if blitzing:                         # (the whole team in the blitz: its vehicles still get their crews)
                 s.vehicle_orders(now, snap, blitzing)
             return
+        # (custom, Dec 2) every bot's carry priority, shared with the bots (Bot.carry_yield)
+        ranks = {b.id: profiles.carry_priority(b.p) for b in s.bots.values()}
+        for b in s.bots.values():
+            b.carry_ranks = ranks
         slots = s.role_slots(now, snap, len(alive))
         free = list(alive)
         carrier = next((b for b in alive if snap.player(b.id).has_flag), None)
@@ -979,7 +1012,8 @@ class Director:
             # (pick_route, the other way), kept while home stays put; it ran home straight, back through the fight it
             # took the flag out of
             if snap.mode != "ctf" or carrier.order.point != home or not carrier.order.via:
-                via = s.pick_route(now, carrier, [], home=True) if snap.mode == "ctf" else ()
+                via = s.pick_route(now, carrier, [], home=True, at=snap.player(carrier.id).pos, goal=home) \
+                    if snap.mode == "ctf" else ()
                 carrier.order, carrier.via_left = Order("runner", home, via=via), list(via)
             slots = [sl for sl in slots if not (sl[0] == "runner" and sl[1] == s.capture_point(snap))]
         for b, zone in s.hh_bankers(now, snap, free):
@@ -1001,6 +1035,7 @@ class Director:
         for b in s.pack_groups(now, snap, free) + s.kd_orders(now, snap, free):
             free.remove(b)
         used = []
+        leaders = set((getattr(s, "packs", {}) or {}).values())   # (custom, Dec 2: carry_escort)
         runner = None             # the bot that took the first runner slot: no-carrier escorts go with it
         runners, escorts = [], 0
         lanes, lane_k = None, 0   # an Invasion push's ways in (push_lanes)
@@ -1028,6 +1063,16 @@ class Director:
                     return profiles.defend_priority(b.p), c
                 if fit == "guard":      # (custom, Nov 28) the hold spot's guard: never Noble, Demon or Mythic (HOLD_AT_R)
                     return (99 if profiles.demon_rules(b.p) else profiles.defend_priority(b.p)), c
+                if fit == "carry":      # (custom, Dec 2) a loose flag, bomb or core: the lowest tier within CARRY_R
+                    r = profiles.carry_priority(b.p)
+                    if r is not None and dist(pos, point) < CARRY_R:
+                        return 0, r, c
+                    return 1, 0, c - 0.8 * getattr(b.p, "objective", 0.5)
+                if fit in ("carry_escort", "high_tier"):   # (custom, Dec 2) escorts: stronger first; the carry's, a
+                    c -= 0.8 * getattr(b.p, "aggression", 0.5) + ESCORT_TIER_STEP * (profiles.carry_priority(b.p) or 0)
+                    if fit == "carry_escort":              # pack leader before all (his followers come along)
+                        return (0 if b.id in leaders else 1), c
+                    return c
                 if isinstance(fit, tuple):   # (custom) a CTF cut-off worked out for one bot (intercepts): it, else the nearest
                     return (0 if b.id == fit[1] else 1), c
                 c -= 0.8 * getattr(b.p, fit, 0.5)                    # personality fit
@@ -1201,7 +1246,8 @@ class Director:
     def kd_orders(s, now, snap, free):
         """(custom, Nov 29) KD Warriors (profiles.kd_warrior): each holds a hot spot of the map (positions: the scored
         power positions and the owner's LiDAR Edit spots) as a post (Order "mid": Bot.slayer_post, fights from there), the
-        nearest one no other KD Warrior of ours holds; dead within KD_DIED_R of it, the next life another one. A carrier
+        nearest one no other KD Warrior of ours holds; dead within KD_DIED_R of it, the next life another one, unless
+        that life it made KD_KEEP_KILLS kills there (custom, Nov 30: then the same one). A carrier
         of ours within KD_ESCORT_R: his escort ("They will only escort at max"); never a runner, defender, blitz or
         backup. Its sniper first (power_runs), its seats (Bot.may_drive, seat_ok). Returns the bots it gave orders."""
         mine = {p.id: p for p in snap.players if p.team == s.team and p.alive}
@@ -1225,12 +1271,18 @@ class Director:
             here = mine[b.id].pos
             fell = fell_at.pop(b.id, None)
             spot = spots_of.get(b.id)
+            spot_kills = s.__dict__.setdefault("kd_spot_kills", {})
+            kills = spot_kills.pop(b.id, 0) if fell is not None else 0     # (custom, Nov 30) that life's, at its spot
             if spot is not None and fell is not None and dist(fell, spot) < KD_DIED_R:
-                s.event(now, "kd", f"{mine[b.id].name}: died at its spot, another one")
-                left_at[b.id] = spot
-                spot = None
+                if kills >= KD_KEEP_KILLS:              # (custom, Nov 30: KD_KEEP_KILLS) it paid: back to it
+                    s.event(now, "kd", f"{mine[b.id].name}: died at its spot with {kills} kills there, back to it")
+                else:
+                    s.event(now, "kd", f"{mine[b.id].name}: died at its spot, another one")
+                    left_at[b.id] = spot
+                    spot = None
             others = [q for k, q in spots_of.items() if k != b.id and k in mine and q is not None]
             if spot is None or any(dist(spot, q) < KD_APART for q in others):
+                spot_kills.pop(b.id, None)              # (a new spot: its kills start again)
                 left = left_at.get(b.id)
                 cands = [q for q in pts if not any(dist(q, o) < KD_APART for o in others)
                          and (left is None or dist(q, left) >= KD_DIED_R)] or pts
@@ -2406,15 +2458,18 @@ class Director:
             return carrier.pos if carrier is not None else snap.ball
         return None
 
-    def pick_route(s, now, b, used, home=False):
+    def pick_route(s, now, b, used, home=False, at=None, goal=None):
         """Route to the enemy flag by skill (home: a carrier's way back, the same routes the other way). Novices run
         straight in. Better players spread over the side lanes; the best prefer sneaky routes and avoid areas where the
-        team keeps dying or seeing enemies (the director's threat map)."""
+        team keeps dying or seeing enemies (the director's threat map). (custom, Nov 29) A carrier at `at` going home to
+        `goal`: only the waypoints between it and home (ahead_of), so no walk back to one."""
         r = b.p.routes
         if r < 0.15:
             return ()
         options = [((p,), False) for p in s.map.get("lanes", [])]
         options += [(tuple(route[::-1] if home else route), True) for route in s.map.get("sneak", {}).get(s.side, [])]
+        if home and at is not None and goal is not None and options:
+            options = [(q, sneaky) for q, sneaky in ((s.ahead_of(at, goal, route), sneaky) for route, sneaky in options) if q]
         if not options:
             return ()
 
@@ -2435,6 +2490,31 @@ class Director:
                     - ((3.0 if getattr(s, "split", False) else 0.6) if route in used else 0.0)   # split: another lane
                     + s.rng.uniform(0, 1.0 - 0.5 * r))
         return max(options, key=score)[0]
+
+    def ahead_of(s, at, goal, route):
+        """(custom, Nov 29, the owner: "I just want diffrernt lanes to be used. Not always the fastest lane. I just dont
+        want them tracking back towards a waypoint when the flag is already near base") route's waypoints from the
+        first one between a carrier at `at` and home `goal`: by walking, nearer to it than home is and nearer home than
+        it is; () when none is. Live Refinery Multi Flag 20261129-211902: a carrier 55 u of walking from home was
+        given the lane point 12 u up a tower (the variant's lanes are its power positions), 241 u of walking away by
+        mid, and carried the flag north toward their base until he died."""
+        try:
+            T = s.terrain()
+            home_f = T._field(goal, False, False, True)
+            here = float(home_f[T._node(at)])
+        except Exception:
+            return tuple(route)
+        if not math.isfinite(here):
+            return tuple(route)
+        for k, p in enumerate(route):
+            try:
+                to_p = float(T._field(p, False, False, True)[T._node(at)])
+                p_home = float(home_f[T._node(p)])
+            except Exception:
+                continue
+            if to_p < here and p_home < here:
+                return tuple(route[k:])
+        return ()
 
     def role_slots(s, now, snap, n):
         """Ordered list of (role, point, preferred trait)."""
@@ -2468,7 +2548,7 @@ class Director:
             take = s.king_take(now, snap) if KING_TAKE else 0
             if take:
                 return ([("defender", snap.hill, "objective")] * take
-                        + [("mid", q, "camping") for q in s.overlooks(snap.hill, n)])
+                        + [("mid", q, "camping") for q in s.overlooks(snap.hill, n, KING_WATCH_R)])
             # one on the hill, the rest on spots around it that see it (docs/research/12 section 4.1: "it only takes one
             # person to accrue time atop the hill; more ... only gives your enemy a fatter target"); was n-1 inside
             post = snap.hill
@@ -2479,7 +2559,7 @@ class Director:
                 if c is not None and (c - snap.hill).flat() > 0.5:
                     way = c - snap.hill
                     post = snap.hill + way * (max(0.0, snap.hill_r - 0.75) / way.flat())
-            return [("defender", post, "camping")] + [("mid", q, "camping") for q in s.overlooks(snap.hill, n)]
+            return [("defender", post, "camping")] + [("mid", q, "camping") for q in s.overlooks(snap.hill, n, KING_WATCH_R)]
         if snap.mode == "invasion":
             return s.invasion_slots(now, snap, n)
         if snap.mode == "race" and snap.race_next:
@@ -2541,9 +2621,12 @@ class Director:
                 # a carry is the team's (the sim on The Pit, 8v8: carriers dead 3-6 s after the pull at the stand, 6-7 of
                 # theirs within 15 u and 0-0.4 of ours within 10): three on him from six of us
                 esc = max(esc, min(3 if n >= 6 else 2, n - 1))
+                if CARRY_MAJORITY:   # (custom, Dec 2) he and his escorts more than half of us
+                    esc = max(esc, min(s.majority(snap, n) - 1, n - (carrier.id in s.bots)))
             if all_in_carry:
                 esc = n - 1
-            slots += [("escort", carrier.pos, "guard" if at_hold else "aggression")] * max(0, esc)
+            fit = "guard" if at_hold else "carry_escort" if CARRY_MAJORITY and not standoff else "aggression"
+            slots += [("escort", carrier.pos, fit)] * max(0, esc)
         if own is not None and own.state != "home":   # our flag is out: hunt the carrier or return it
             # research 12 section 3.5: an enemy carrying ours home while theirs is home: everyone but one defender
             # collapses on him (nothing blocks his capture). Live, Boardwalk the empty stand and a runner still
@@ -2585,11 +2668,15 @@ class Director:
         if theirs is not None and not carrier:
             rest = n - len(slots)
             nr = 2 if rest >= 5 or (split and rest >= 4) else 1
-            slots += [("runner", theirs.pos, "objective")] * nr
+            slots += [("runner", theirs.pos, "carry")] * nr
             # and two go in with the runner (guide 07's 4v4: runner, lead escort, rear escort, defender; Halopedia:
             # clear the defenders, then grab). Live: lone runners pulled 3 times in 134 s, each carrier dead within
             # 6 s on their stand with nobody inside 10 u (assign_roles points these at the runner)
-            slots += [("escort", theirs.pos, "aggression")] * min(2, max(0, rest - nr))
+            ne = min(2, max(0, rest - nr))
+            down = CARRY_MAJORITY and theirs.state == "dropped"
+            if down:              # (custom, Dec 2) our carrier died with it: runners and escorts more than half of us
+                ne = max(ne, min(s.majority(snap, n) - nr, rest - nr))
+            slots += [("escort", theirs.pos, "carry_escort" if down else "high_tier")] * ne
         # everyone else pushes up behind the runners (or holds mid when turtling or resetting)
         eh = theirs.home if theirs is not None else s.map["flags"][enemy]
         push = mid if s.plan.get("stance") == "turtle" else eh + (mid - eh) * 0.45
@@ -2628,6 +2715,10 @@ class Director:
         if last is None or now - last[0] > KING_TAKE_HOLD:
             return 0
         return max(1, min(n, max(2, last[1] + 1)))
+
+    def majority(s, snap, n):
+        """(custom, Dec 2) More than half our living team (people too; at least n, the bots playing for it)."""
+        return max(n, sum(1 for p in snap.players if p.team == s.team and p.alive)) // 2 + 1
 
     def team_centre(s, snap):
         """Where our living players are on average (None: nobody)."""
@@ -2960,7 +3051,7 @@ class Director:
                 slots += [("hunter", it["pos"], "aggression")] * 2
             c = centre()
             for it in sorted(loose, key=lambda it: dist(it["pos"], c))[:2]:
-                slots += [("runner", it["pos"], "objective")] * (2 if snap.mode == "assault" else 1)
+                slots += [("runner", it["pos"], "carry")] * (2 if snap.mode == "assault" else 1)
                 slots += [("escort", it["pos"], "aggression")]
             hold = goals if snap.mode == "stockpile" else goals     # Assault: they plant on our goal
             # Assault: no defender the last minute behind (ASS-MULTI-12), one while ours runs the bomb (ASS-NEUT-02: the
@@ -3137,7 +3228,7 @@ class Director:
                     # from the cover round it never took it back from its campers (live Spire: it lay loose 176 s; the
                     # sim, Spire with the core dropped where it fell: 0-1 pickups in 4 x 150 s, the runners 8-16 u off
                     # waiting for company, five defenders 2-10 u from it)
-                    slots += [("runner", core, "objective")] * n
+                    slots += [("runner", core, "carry")] * n
             else:
                 if carrier is not None and carrier.team != s.team:
                     slots += [("hunter", carrier.pos, "aggression")] * max(2, n - 1) + [("defender", goal, "camping")]
@@ -3243,12 +3334,13 @@ class Director:
             s._T = terrain(s.map)
         return s._T
 
-    def overlooks(s, point, n):
+    def overlooks(s, point, n, far=16.0):
         """n spots covering a point from outside it (King of the Hill's ring, Oddball's watchers): the map's power
-        positions 4-16 u off that see it, nearest first, then spread() rings of 9, 6 and 4 u, never two within 2 u of
-        each other (spread gave Boardwalk's hills the same spot twice). Short of spots, the rest go to the point."""
+        positions 4-16 u off that see it (King: within KING_WATCH_R), nearest first, then spread() rings of 9, 6 and
+        4 u, never two within 2 u of each other (spread gave Boardwalk's hills the same spot twice). Short of spots, the
+        rest go to the point."""
         T, eye = s.terrain(), Vec(0, 0, 0.6)
-        out = sorted((q for q in s.positions() if 4.0 <= dist(q, point) <= 16.0 and T.los(q + eye, point + eye)),
+        out = sorted((q for q in s.positions() if 4.0 <= dist(q, point) <= far and T.los(q + eye, point + eye)),
                      key=lambda q: dist(q, point))[:n]
         for ring in (9.0, 6.0, 4.0):
             for k in range(1, 7):
@@ -3600,6 +3692,12 @@ class Director:
                     killer = next((b for b in s.bots.values() if b.goal[0] == "fight" and b.goal[1] == p.id), None)
                     if killer:
                         s.tally("bot_kills", f"b{killer.id}")
+                        # (custom, Nov 30: KD_KEEP_KILLS) a KD Warrior's kill from its hot spot
+                        kd_spot = s.__dict__.get("kd_spots", {}).get(killer.id)
+                        kp = snap.player(killer.id)
+                        if kd_spot is not None and kp is not None and kp.alive and dist(kp.pos, kd_spot) < KD_DIED_R:
+                            at_spot = s.__dict__.setdefault("kd_spot_kills", {})
+                            at_spot[killer.id] = at_spot.get(killer.id, 0) + 1
             else:
                 s.event(now, "respawn", f"{who} respawned")
         s.mine_pos = [p.pos for p in snap.players if p.team == s.team and p.alive]    # (item_taken)

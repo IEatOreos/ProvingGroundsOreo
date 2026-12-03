@@ -267,6 +267,20 @@ def defend_priority(prof):
     return {"average": 0, "strong": 1, "top": 2, DEMON: 3}.get(prof.tier, 9)
 
 
+def carry_priority(prof):
+    """(custom, Dec 2, owner: "Make the lower level bots have priority to carry bomb. or carry the flag") Who carries a
+    loose flag, bomb or core first (Director's "carry" slots, Bot.carry_yield), the lowest first: Normal 0; Heroic,
+    Blind, Tactician and Scaling 1 (as defend_priority counts Scaling); Legendary 2; Mythic 3; Demon and Noble 4. Easy
+    None: it plays for itself (assign_roles), never yields and is never yielded to."""
+    if prof.tier == "novice" and prof.extra is None:
+        return None
+    if prof.extra is not None or own_hands(prof):
+        return 1
+    if fixed_mythic(prof):
+        return 3
+    return {"average": 0, "strong": 1, "top": 2, DEMON: 4}.get(prof.tier)
+
+
 def driver_priority(prof):
     """Who the director sends to drive a Warthog or a Mongoose (vehicles.DEMON_NO_DRIVE): Normal and Heroic first, then
     Scaling and Legendary, then Easy; Demon and Mythic never (None). (custom, Nov 13) A Wheelman before all of them."""

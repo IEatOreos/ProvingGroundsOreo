@@ -84,8 +84,12 @@ class PickupTests(unittest.TestCase):
     def test_halo4_holds_use_on_a_gun(self):
         self.assertTrue(all(self.presses("h4_test")))
 
-    def test_reach_still_taps(self):
-        out = self.presses("reach_test")
+    def test_reach_holds_use_on_a_gun(self):
+        # (custom, Nov 30: bot.REACH_HOLD_TAKE; it tapped before, and 64 of 473 trips to a gun took it, live Reflection)
+        self.assertTrue(all(self.presses("reach_test")))
+
+    def test_halo3_still_taps(self):
+        out = self.presses("h3_test")
         self.assertTrue(any(out))
         self.assertFalse(all(out))
 

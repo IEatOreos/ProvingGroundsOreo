@@ -455,6 +455,7 @@ def piece_wall_kinds(blocks):
 class Terrain:
     lid_rule = True   # drops into a column whose floor goes on at our own height cost LID_COST (_build_nav; tests: off)
     corner_rule = True   # a diagonal drop between two cells shut at our height costs LID_COST (_build_nav)
+    flat_corner_rule = True   # (custom, Dec 2) a level diagonal between two walled cells too (_build_nav; tests: off)
 
     # (upstream 0.3.0, build 20261114-1215) floor under spawn points and teleporter pads / exits (spawn_floor, exit_floor)
     SPAWN_FLOOR_R, SPAWN_FLOOR_DZ = 10.0, 1.5   # u: people's walk this near a floorless spawn, this far up or down
@@ -1483,19 +1484,36 @@ class Terrain:
         rl = getattr(s, "ray_low", None)
         return s.low if rl is None else rl
 
-    def _slides_under(s, cross, fl, j, i, zs):
+    def _glass_decks(s, fl, j, i):
+        """(custom, Dec 2) Which floor levels fl (L, n) under samples (j, i) are the level's own glass that stops rounds:
+        a glass deck sight passes (s.see_floor, wall_kinds.json "window_floor") that shots do not (no s.shot_floor).
+        Breakpoint's Blue rockets building, its west wall a slope of no-break glass up to a glass roof: lines to the
+        owner's head inside slid in under it (Terrain._slides_under), 161 of 7912 bot shots in live 20261202-203331 (the
+        owner: "They shoot through blue building on breakpoint the glass window they cant")."""
+        see, shot = getattr(s, "see_floor", None), getattr(s, "shot_floor", None)
+        if see is None or shot is None:
+            return np.zeros(fl.shape, bool)
+        lo, hi = see[j, i, 0], see[j, i, 1]
+        with np.errstate(invalid="ignore"):
+            return (np.isfinite(lo) & ~np.isfinite(shot[j, i, 0])) & (fl >= lo - 0.3) & (fl <= hi + 0.3)
+
+    def _slides_under(s, cross, fl, j, i, zs, mode=None):
         """(custom, Nov 18) Adds to cross (L, n) the samples where the ray goes from over a placed piece's floor surface
         to under it (or back) between two samples in neighbouring cells: the surface continuous between them (its
         levels there within SLIDE_STEP), so the ray went through it. _ray's own floor test compares a sample with its
         own cell's level only, so a nearly level line slid in under a piece's rising slope without crossing any cell's
         level, and through the solid piece: Pinnacle's centre dish, its rim a sloped floor (no wall bins), let 148 of 283
         lines across it through just under its top (the owner: bots "shoot through the side of the forge bowl"). Placed
-        pieces only (s.piece); the level's own floors are as before."""
+        pieces only (s.piece); the level's own floors are as before, but for its bullet-proof glass (mode: _glass_decks).
+        """
         pc = getattr(s, "piece", None)
-        if pc is None or fl.shape[1] < 2:
+        if fl.shape[1] < 2:
             return
-        L = min(pc.shape[0], fl.shape[0])
-        P = pc[:L, j, i][:, 1:]
+        L = fl.shape[0] if pc is None else min(pc.shape[0], fl.shape[0])
+        P = pc[:L, j, i] if pc is not None else np.zeros((L, len(j)), bool)
+        if mode != "see":
+            P = P | s._glass_decks(fl[:L], j, i)
+        P = P[:, 1:]
         if not P.any():
             return
         cur, prev = fl[:L, 1:], fl[:, :-1]
@@ -1581,7 +1599,7 @@ class Terrain:
         z0, z1 = np.r_[za, zs[:-1]], zs
         with np.errstate(invalid="ignore"):
             cross = ((z0 - fl) * (z1 - fl) < 0) & np.isfinite(fl)
-            s._slides_under(cross, fl, j, i, zs)
+            s._slides_under(cross, fl, j, i, zs, mode)
             deck = getattr(s, "see_floor" if mode == "see" else "shot_floor", None) if mode else None
             if deck is not None and cross.any():     # a glass floor / grate deck it sees (shoots) through
                 lo, hi = deck[j, i, 0], deck[j, i, 1]
@@ -1703,6 +1721,21 @@ class Terrain:
                             ok &= ~(drop & in_lift[ld][dst] & (rise < -LIFT_DROP))   # (into a lift's column: thrown up)
                             drop &= ok
                         over, extra = drop, None
+                        if dj and di and s.corner_rule and s.flat_corner_rule:
+                            # (custom, Dec 2) a level diagonal between two cells walled at chest and head height: the
+                            # corner of a one-cell wall drawn as a staircase (a Forge piece turned off the grid), no
+                            # body fits through, priced as a lid like the drop's corner rule below. Live Mt. Lam Lam
+                            # 20261202-201916: paths left red's flag bunker through its west wall at (-26.75, -8.5) ->
+                            # (-27.0, -8.25); 8 bots pushed it 27 times, 166 s
+                            jj, ii = np.nonzero(ok & ~drop)
+                            zz = z[ls][src][jj, ii]
+                            shut = np.ones(len(jj), bool)
+                            for side in ((src[0].start + jj, dst[1].start + ii), (dst[0].start + jj, src[1].start + ii)):
+                                w = nwalls[side]
+                                shut &= s._wall_bit(w, zz + BODY[0]) & s._wall_bit(w, zz + BODY[1])
+                            if shut.any():
+                                extra = np.zeros(drop.shape)
+                                extra[jj[shut], ii[shut]] = LID_COST
                         if drop.any():
                             if s.slit_rule:
                                 ok &= ~slit(dst, z[ls][src], drop)
@@ -1720,7 +1753,7 @@ class Terrain:
                                 with np.errstate(invalid="ignore"):
                                     lid = ((col > zl_ + 0.3) & (col <= za_ + MAX_RISE)).any(axis=0)
                                     rail = ((col > za_ + MAX_RISE) & (col < za_ + BODY[1])).any(axis=0)
-                                extra = np.zeros(drop.shape)
+                                extra = np.zeros(drop.shape) if extra is None else extra   # (keeps flat_corner_rule's)
                                 extra[jj[rail], ii[rail]] = RAIL_COST
                                 extra[jj[lid], ii[lid]] = LID_COST
                                 if dj and di and s.corner_rule:

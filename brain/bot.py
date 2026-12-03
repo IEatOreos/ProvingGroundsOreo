@@ -201,6 +201,8 @@ LIFT_DEAD_S, LIFT_DEAD_BAN = 3.0, 300.0
 LIFT_P, LIFT_UP, LIFT_GOAL_R, LIFT_ROLL_S = 0.6, 1.5, 3.0, 10.0
 LIFT_REACH, LIFT_DETOUR, LIFT_DETOUR_SHARE, LIFT_MIN_TRIP = 30.0, 15.0, 0.75, 6.0
 LIFT_KEEP_S, LIFT_KEEP_GOALS = 10.0, ("fight", "retreat", "hunt")   # (custom, Nov 28) a lift chosen, kept through these
+FALCON_CIRCLE_HOLD = 2.0   # (custom, Nov 30) s a Falcon pilot keeps circling its gunners' man past its last tick on him
+REACH_HOLD_TAKE = frozenset(("reach",))   # (custom, Nov 30) games whose gun swap is a held Use, as Halo 4's (Bot.plan)
 PRESS_ITEM, PRESS_ITEM_R = 0.5, 1.5   # an Invasion core runner's gun on its way more than this off: scaled (keep_role)
 NADE_TEAM_R, NADE_LOOK = 4.0, 1.0   # u, s: no grenade with a teammate this near where it goes, now or this soon (nade_clear)
 CALLED_WAIT_R = 15.0         # a driver waits (8 s at most) for a teammate called aboard while he is this near (crew_coming)
@@ -336,6 +338,8 @@ CARRIER_SHOOT_R = 25.0
 ON_WAY_OBJ_LAST = 3.0                    # u from an objective run's point (outside Slayer, Race): its own last steps
 # (custom, Nov 23) a runner's stalled way (Bot.reroute): the spot gone round, its reach (u), how long (s), how many at once
 REROUTE_R, REROUTE_S, REROUTE_MAX = 2.0, 30.0, 3
+REROUTE_AHEAD = 14     # (custom, Nov 30) nav steps (0.25 u) on the failing way where the hill's reroute spot goes
+
 # (custom, Nov 13) Demon this near its objective point plays it (Bot.demon_objective): guns, hunts, holds, patrols and,
 # off the point, fights stay DEMON_OBJ_MARGIN under the objective (over the 0.15 pick noise and the 0.2 kept-goal bonus);
 # a man within DEMON_OBJ_ARM is still fought. Roles whose point is a place to be (not a carrier to chase)
@@ -636,6 +640,17 @@ POWER_UNBAN_R = 3.0      # u flat, its floor (1 u): a power gun banned as out of
 # 267 of 326 rows of Boltshot fire past 6 u came with the BR or Carbine at 0 rounds, reserve and magazine; rearm went
 # only when every gun was empty or the one in hand was low
 MAIN_DRY_R, MAIN_DRY_SCORE = 40.0, 3.25
+# (custom, Nov 30, the owner: "All tiers, and any precision weapon within 40u, 50% or lower in their last mag") Bot.
+# rearm_point, Reach, every tier: every precision gun it carries (PRECISION_LOW_MAG: a full magazine each; not the
+# sniper, whose last rounds it keeps) on its last magazine, no reserve, at PRECISION_LOW_SHARE of a full one or under
+# (precision_low) sends it for a loose precision gun (PRECISION_PICKUP; its own kind refills it) within PRECISION_LOW_R,
+# at MAIN_DRY_SCORE: with rounds left, only with no man in sight; empty, unless a man is within PRECISION_LOW_CLOSE
+# (the AR's reach). Live Forge Halo 20261129-201955: bots carried an empty DMR 66-147 s, the AR out and no shot at
+# range; rearm went only when every gun was empty, and a dropped DMR was "carried already" (upgrade_point)
+PRECISION_LOW_GAMES = frozenset(("reach",))
+PRECISION_LOW_MAG = {"dmr": 15, "needle_rifle": 21, "magnum": 8}
+PRECISION_PICKUP = frozenset(("dmr", "needle_rifle", "magnum", "sniper"))
+PRECISION_LOW_SHARE, PRECISION_LOW_R, PRECISION_LOW_CLOSE = 0.5, 40.0, 12.0
 # 6 re-peek with a full shield: REPEEK_S s after a break-off, while its shield is under REPEEK_SHIELD, no hunt and no
 #   fight with a man in sight but one hurting it (ODDS_FRESH), one within REPEEK_CLOSE, one with his shield gone, or
 #   one a teammate fights; it holds its cover (REPEEK_HOLD_SCORE). The upstream hold (2.3) lost to the 2.9 fight and the
@@ -838,6 +853,11 @@ STAGE_MATE = 12.0                   # company: a teammate this close (the lead e
 # clear base (8v8: never clear), 16-29% backing off to cover, and no life of 41 came within 6 u of the stand
 # (logs/tmp/runner_probe.py). GRAB_R 0 and STAGE_NEED_CLEAR True: the old play (A/B)
 GRAB_R, GRAB_SCORE = 8.0, 2.4
+# (custom, Dec 2, owner: "Make the lower level bots have priority to carry bomb. or carry the flag if within a medium
+# sized range" (20 u, his pick); "Too many good bots are dying relatively quickly because they carry the bomb") a bot
+# leaves a loose flag, bomb or core to a teammate bot of a lower profiles.carry_priority within CARRY_R of it, for
+# CARRY_YIELD_S at most a pickup (Bot.carry_yield); the director's carry slots the same (Director.assign_roles "carry")
+CARRY_R, CARRY_YIELD_S, CARRY_MOVED = 20.0, 6.0, 3.0
 # (custom, Nov 12) Headhunter: a banker's drop point scores this + per skull carried (up to the cap): 1 skull 3.3, 3+
 # skulls 3.5-4.0, over a hunt (3.16) always and over a seen enemy's fight (3.41) from 3 skulls
 HH_BANK_SCORE, HH_BANK_PER, HH_BANK_CAP = 3.2, 0.1, 8
@@ -4303,6 +4323,11 @@ class Bot:
         # an objective lying loose for us to take, or ours lying dropped to return by standing on it (move_to's last steps)
         # (upstream 0.3.0, build 20261118-1525: Headhunter's, the skull lying nearest, skull_point)
         s.grab_point = s.skull_point(now, me, snap) if snap.mode == "headhunter" else s.loose_point(me, snap)
+        # (custom, Dec 2) a lower teammate near the loose flag, bomb or core: his to take (carry_yield), not stood on
+        cs = s.carry_spot(me, snap) if not me.has_flag else None
+        s.yield_spot = cs if s.carry_yield(now, me, snap, cs) else None
+        if s.yield_spot is not None and s.grab_point is not None and dist(s.grab_point, s.yield_spot) < 1.0:
+            s.grab_point = None
         ret = s.return_point(me, snap) if s.grab_point is None else None
         if ret is not None:
             s.grab_point = ret
@@ -4715,7 +4740,8 @@ class Bot:
                 key = (round(point.x), round(point.y))
                 took = getattr(s, "took_at", None)
                 if now < getattr(s, "rearm_skip", {}).get(key, 0.0):
-                    pass                        # (taken or tried here: no press until the skip runs out, whatever the goal)
+                    # (taken or tried here: no press until the skip runs out, whatever the goal)
+                    s.drop_fetch_at(now, point)   # (custom, Nov 30: nor a team's run held on it)
                 elif took is not None and took[0] == key and tuple(me.weapons) != took[1]:
                     # the swap went through (the hands changed): no more presses for a gun here, the one put down lies
                     # on the same spot (pressed on, the two swapped back and forth: live Spire 137.8-138.4 s,
@@ -4735,7 +4761,10 @@ class Bot:
                     # (custom, Nov 8) Halo 4 takes a gun on a held Use, as its prompt says: bots tapping it 0.45 u from a
                     # drop pod's rockets for 3 s, the gun to swap out in hand, took nothing (Blood Crash 20261108-013418,
                     # 109-112 s and 228-231 s; the owner: "bots struggling to pick up the ordnance drop")
-                    held = s.game == "h4"
+                    # (custom, Nov 30) Reach too (REACH_HOLD_TAKE): its swap is a held Use as well. Live Reflection
+                    # 20261130-195130: 64 of 473 trips to a gun ended with it taken; 12ab34cd tapped 2 s on a gun, the
+                    # gun to swap out in hand, and took nothing
+                    held = s.game == "h4" or s.game in REACH_HOLD_TAKE
                     act.action = ready and (held or int(now * 6) % 2 == 0)   # tap: a press counts once the weapon is in
                                                                     # reach (holding the gun to swap out: gun_to_drop)
             if kind == "item" and (me.pos - point).flat() < 1.5:
@@ -4751,6 +4780,7 @@ class Bot:
                         if s.game == "h4":          # (custom, Nov 10: DEAD_SPOTS, for every bot)
                             dk = ((s.map or {}).get("name"), spot)
                             DEAD_SPOTS[dk] = DEAD_SPOTS.get(dk, 0) + 1
+                    s.drop_fetch_at(now, point)     # (custom, Nov 30: the team's run for it ends too)
                     s.next_decide, s.item_wait = now, None
             else:
                 s.item_wait = None
@@ -4759,6 +4789,10 @@ class Bot:
         fighting_for_it = flag_phase in ("drop", "fight")
         on_flag = bool(snap.flags) and not me.has_flag and not fighting_for_it and any(
             t != me.team and f.state != "carried" and dist(me.pos, f.pos) < 1.2 for t, f in snap.flags.items())
+        ys = getattr(s, "yield_spot", None)     # (custom, Dec 2: left to a lower teammate, carry_yield: no Use on it)
+        if ys is not None and on_flag and any(t != me.team and f.state != "carried" and dist(f.pos, ys) < 1.0
+                                              for t, f in snap.flags.items()):
+            on_flag = False
         if me.weapon != getattr(s, "last_wpn", None):
             s.last_wpn, s.wpn_changed = me.weapon, now
         # (only a read that just turned: a gun the map's names do not cover reads "unknown" all along, and a runner with
@@ -4787,6 +4821,8 @@ class Bot:
             s.use_quiet_until = 0.0
         spot = None if me.has_flag or fighting_for_it else (s.on_loose_objective(me, snap)
                                                             or s.use_flag_point(me, snap, s.game))
+        if spot is not None and ys is not None and dist(spot, ys) < 1.0:
+            spot = None                         # (custom, Dec 2: left to a lower teammate, carry_yield)
         if spot is not None and now >= getattr(s, "use_quiet_until", 0.0):
             s.take(me, act, spot)  # on a bomb / stockpile flag / the Invasion core: take it (live: stood on the core)
         # carrying: no gun, but the flag or ball swings: hit a man at arm's length (one press a swing). Not the Invasion
@@ -5847,7 +5883,8 @@ class Bot:
             live = s.live_point(me, snap)
             pt = live or s.objective_point(me)
             scores[("objective", pt)] = 0.5 + 0.7 * s.p.objective
-            if o.role == "runner" and dist(me.pos, o.point) < 10:
+            if o.role == "runner" and dist(me.pos, o.point) < 10 and getattr(s, "yield_spot", None) is None:
+                # (custom, Dec 2: not while it leaves the grab to a lower teammate, carry_yield)
                 # at the stand: grab it, unless a defender is right there (clear the room first;
                 # a CE carrier cannot shoot back)
                 guarded = any(dist(s.per.beliefs[k].pos, o.point) < 12 for k in seen)
@@ -5937,6 +5974,8 @@ class Bot:
                 # (custom, Nov 9: Halo 4, every gun empty or every gun but a sidearm: MAIN_DRY_SCORE)
                 if s.game == "h4" and (s.dry(me) or s.main_dry(me)):
                     scores[("item", rearm)] = MAIN_DRY_SCORE
+                elif not s.dry(me) and s.precision_low(me):
+                    scores[("item", rearm)] = s.precision_low_score(me, seen)     # (custom, Nov 30)
                 else:
                     scores[("item", rearm)] = 3.0 if s.dry(me) else 0.9
             up = s.upgrade_point(me, snap, reach=UPGRADE_R)
@@ -5987,7 +6026,8 @@ class Bot:
             # the post). Shields down, backing off to cover still wins past arm's length (a CTF runner at their flag
             # grabs it first: only a man at arm's length is fought there, GRAB_R)
             theirs = (snap.flags or {}).get(1 - me.team % 2) if snap.mode == "ctf" and s.order.role == "runner" else None
-            grab = theirs is not None and theirs.state != "carried" and s.grab_ok(me, snap, theirs.pos, seen)
+            grab = (theirs is not None and theirs.state != "carried" and getattr(s, "yield_spot", None) is None
+                    and s.grab_ok(me, snap, theirs.pos, seen))
             for key in [k for k in scores if k[0] == "fight" and k[1] in seen]:
                 b = s.per.beliefs.get(key[1])
                 d = dist(me.pos, b.pos) if b is not None else 99.0
@@ -6696,6 +6736,45 @@ class Bot:
                 it.get("armed") == me.team if it.get("armed") is not None else
                 it.get("team", 8) in (8, me.team) and not any(dist(it["pos"], g) < 2.0 for g in goals))]
         return min(free, key=lambda q: dist(q, me.pos), default=None)
+
+    @staticmethod
+    def carry_spot(me, snap):
+        """(custom, Dec 2) Where an objective this bot's team would carry lies loose: their CTF flag not carried, the
+        Invasion core or Breakpoint's bomb for the attackers (not armed), an unarmed Assault bomb or a Stockpile flag
+        not in our goal; the nearest; None. A disarm or a return is no carry (carry_yield leaves them alone)."""
+        if snap.mode == "ctf":
+            f = (snap.flags or {}).get(1 - me.team % 2)
+            return f.pos if f is not None and f.state != "carried" else None
+        if snap.mode == "invasion":
+            return Bot.loose_point(me, snap) if not snap.inv_armed else None
+        if snap.mode not in ("assault", "stockpile"):
+            return None
+        goals = snap.obj_goals.get(me.team) or [] if snap.mode == "stockpile" else []
+        free = [it["pos"] for it in snap.obj_items if it["carrier"] is None and it.get("armed") is None
+                and it.get("team", 8) in (8, me.team) and not any(dist(it["pos"], g) < 2.0 for g in goals)]
+        return min(free, key=lambda q: dist(q, me.pos), default=None)
+
+    def carry_yield(s, now, me, snap, spot):
+        """(custom, Dec 2) True while this bot leaves the loose objective at spot (carry_spot) to a teammate bot of a
+        lower carry priority (profiles.carry_priority, the director's carry_ranks): one alive, on foot, not carrying,
+        within CARRY_R of it, and this bot within CARRY_R too. CARRY_YIELD_S at most a pickup (one lying CARRY_MOVED
+        or more from the last: a new one), so it never lies waiting. Easy and people: no rank, no yield either way."""
+        ranks = getattr(s, "carry_ranks", None) or {}
+        mine = ranks.get(me.id)
+        if spot is None:
+            s.yield_at = None
+            return False
+        if mine is None or dist(me.pos, spot) >= CARRY_R:
+            return False
+        lower = any(p.team == me.team and p.alive and p.id != me.id and not p.has_flag and p.vehicle in (None, -1)
+                    and ranks.get(p.id) is not None and ranks[p.id] < mine and dist(p.pos, spot) < CARRY_R
+                    for p in snap.players)
+        if not lower:
+            return False
+        y = getattr(s, "yield_at", None)
+        if y is None or dist(y[0], spot) >= CARRY_MOVED:
+            s.yield_at = y = (spot, now)
+        return now - y[1] < CARRY_YIELD_S
 
     @staticmethod
     def return_point(me, snap):
@@ -7733,6 +7812,16 @@ class Bot:
         ctid = s.crew_target(me, snap, v, seen) if seen and gunned else None   # (the man the gun is on, or should be)
         if seen and gunned and ctid is None:
             seen = []                            # nobody worth its gun's shot: on with the trip
+        held_circle, from_hold = getattr(s, "circle_hold", None), False
+        if (ctid is None and gunned and sp is not None and sp.get("vtol") and held_circle is not None
+                and now - held_circle[1] < FALCON_CIRCLE_HOLD and held_circle[0] in s.per.beliefs
+                and snap.player(held_circle[0]) is not None and snap.player(held_circle[0]).alive):
+            # (custom, Nov 30, the owner: "sometimes when the bots are flying the falcon, they will start spiniing in
+            # circles for a long time") its gunners' man kept FALCON_CIRCLE_HOLD s past the last tick it had him. Live
+            # Forge World 20261129-004457: the pilot's man came and went tick by tick (512 of 548 circle spells 1-3
+            # ticks), the hover side on to him and the flight to its trip took turns, 470 switches a minute, its
+            # heading swung 90-180 deg each time, up to 2.4 turns in 15 s on the spot
+            ctid, seen, from_hold = held_circle[0], [held_circle[0]], True
         f = snap.player(ctid) if ctid is not None else None
         if f is not None and f.vehicle not in (None, -1) and s.ram_ok(me, v, st, snap, f, s.per.beliefs[ctid]):
             # a light vehicle head on: a gunned Warthog runs it down too, its gunner shooting on (guide 17 H2-PUR-02 /
@@ -7967,6 +8056,8 @@ class Bot:
             # below, its gunner on the man; a light vehicle head on is still run down, above)
             tid = ctid                            # (the man its gun is on: guide 17 §4.5, the arc kept on him)
             b = s.per.beliefs[tid]
+            if sp.get("vtol") and not from_hold:
+                s.circle_hold = (tid, now)        # (custom, Nov 30: its last real tick on him, FALCON_CIRCLE_HOLD)
             to = math.atan2(b.pos.y - me.pos.y, b.pos.x - me.pos.x)
             d = dist(me.pos, b.pos)
             near_r, far_r = st["rng"]             # (vehicles.STRATEGY: a Warthog's from a skilled player's driving)
@@ -9589,10 +9680,11 @@ class Bot:
         if me.weapon == "sniper" and held > 0:
             return None
         main_dry = s.game == "h4" and s.main_dry(me)          # (custom, Nov 9: MAIN_DRY_R)
-        low = s.dry(me) or main_dry or (0 <= held < 6 and held < 0.5 * top.get(me.weapon, 0))
+        prec_low = not s.dry(me) and s.precision_low(me)     # (custom, Nov 30: PRECISION_LOW_R)
+        low = s.dry(me) or main_dry or prec_low or (0 <= held < 6 and held < 0.5 * top.get(me.weapon, 0))
         if not low:
             return None
-        reach = 60.0 if s.dry(me) else MAIN_DRY_R if main_dry else 12.0
+        reach = 60.0 if s.dry(me) else MAIN_DRY_R if main_dry else PRECISION_LOW_R if prec_low else 12.0
         # a spot tried without getting anything (someone took it, or it gives nothing) waits
         skip = getattr(s, "rearm_skip", {})
         now = snap.time
@@ -9604,15 +9696,52 @@ class Bot:
             elif now - tried[1] > 3.0:
                 skip[(round(tried[0].x), round(tried[0].y))] = now + 30.0
                 s.rearm_skip, s.rearm_at = skip, None
-        near = [(dist(me.pos, q), q) for n, q in snap.ground_weapons
-                if n not in ("flag", "ball", "none") and skip.get((round(q.x), round(q.y)), 0.0) <= now]
+        near = [(dist(me.pos, q), q, n) for n, q in snap.ground_weapons
+                if n not in ("flag", "ball", "none") and skip.get((round(q.x), round(q.y)), 0.0) <= now
+                and (not prec_low or n in PRECISION_PICKUP)]           # (custom, Nov 30: a precision gun only)
         near = [x for x in near if x[0] < reach]
         if not near:
             return None
-        q = min(near, key=lambda x: x[0])[1]
+        _, q, n = min(near, key=lambda x: x[0])
+        if prec_low:
+            s.pickup_gun = (q, n)                      # (what lies there: gun_to_drop's slot to give up)
         if dist(me.pos, q) < 1.5 and (not getattr(s, "rearm_at", None) or dist(s.rearm_at[0], q) > 0.5):
             s.rearm_at = (q, now, total)               # standing on it now: see if ammo comes
         return q
+
+    def drop_fetch_at(s, now, point):
+        """(custom, Nov 30) The team's run for a gun (director.power_runs: s.fetch) ends when that gun's spot is given
+        up here (nothing taken there in 4 s, or the spot rested after a try). Live Reflection 20261130-195130: 12ab34cd
+        stood 17 s on a rested spot, the run still scoring it 2.42 over the hill's 1.72, Use never pressed."""
+        f = getattr(s, "fetch", None)
+        if f is not None and isinstance(point, Vec) and (f[0] - point).flat() < 1.5 and abs(f[0].z - point.z) < 1.5:
+            s.fetch, s.next_decide = None, now
+
+    def precision_low(s, me):
+        """(custom, Nov 30) Reach (PRECISION_LOW_GAMES): it carries a precision gun (PRECISION_LOW_MAG) and every one it
+        carries is on its last magazine, no reserve, at PRECISION_LOW_SHARE of a full one or under (empty too). Rounds
+        not known: no."""
+        if s.game not in PRECISION_LOW_GAMES:
+            return False
+        inv, ammo, mag = me.weapons or [], me.ammo or [], me.mag or []
+        prec = [i for i, w in enumerate(inv) if w in PRECISION_LOW_MAG]
+        if not prec:
+            return False
+        for i in prec:
+            a = ammo[i] if i < len(ammo) else -1
+            g = mag[i] if i < len(mag) else -1
+            if a < 0 or g < 0 or a > g or g > PRECISION_LOW_SHARE * PRECISION_LOW_MAG[inv[i]]:
+                return False
+        return True
+
+    def precision_low_score(s, me, seen):
+        """(custom, Nov 30) The trip's score when precision_low: MAIN_DRY_SCORE, unless with rounds left a man is in
+        sight (it shoots them first), or with none left a man is within PRECISION_LOW_CLOSE (the AR's fight): then the
+        low-gun score, 0.9."""
+        empty = all(me.ammo[i] == 0 for i, w in enumerate(me.weapons) if w in PRECISION_LOW_MAG and i < len(me.ammo))
+        near_foe = any(k in s.per.beliefs and dist(me.pos, s.per.beliefs[k].pos) < PRECISION_LOW_CLOSE for k in seen)
+        held_back = near_foe if empty else bool(seen)
+        return 0.9 if held_back else MAIN_DRY_SCORE
 
     def upgrade_point(s, me, snap, reach=10.0):
         """A loose gun within reach that makes what it carries worth more (range classes: loadout_value), into a free
@@ -10716,7 +10845,8 @@ class Bot:
         decisions on such spots against 2,300 on the territory, 5 s inside it in 240 s, the phase lost)."""
         if me.has_flag:
             return
-        if goal[0] == "objective" and snap is not None and (
+        hill = s.hill_objective(goal, snap)            # (custom, Nov 30: its way rerouted when it stalls, not given up)
+        if goal[0] == "objective" and snap is not None and not hill and (
                 s.zone_at(snap, goal[1]) is not None
                 or (snap.mode == "king" and snap.hill is not None and dist(goal[1], snap.hill) < (snap.hill_r or 2.5) + 0.5)):
             return
@@ -10750,21 +10880,45 @@ class Bot:
             s.way_key, s.way_best, s.way_t = key, d, now
         elif now - s.way_t > (EASY_HEADWAY_S if s.easy_mover() else 6.0) and d > (1.5 if goal[0] == "item" else 4.0):
             # (posts: loitering is near. custom, Nov 13: Easy gives a goal up sooner, EASY_HEADWAY_S)
-            if s.runner_objective(goal):
+            if s.runner_objective(goal) or hill:
                 # (custom, Nov 23) a runner never gives up the objective it is sent for: its way there round the spot it
-                # stalled at (reroute_hazards), the next way that reaches it
-                s.reroute(now, me, goal)
+                # stalled at (reroute_hazards), the next way that reaches it. (custom, Nov 30) Nor the bot posted on
+                # the hill (hill_objective)
+                s.reroute(now, me, goal, s.way_ahead(me, goal[1], T) if hill else None)
                 s.way_key = None
                 return
             s.__dict__.setdefault("goal_ban", {})[key] = now + 30.0
             s.way_key, s.next_decide = None, now
+
+    def hill_objective(s, goal, snap):
+        """(custom, Nov 30, the owner: "Fix the unreachable hill, Theyre all reachable") King of the Hill: goal is the hill
+        and this bot is posted on it (its order's point in the hill). Its stalled way is rerouted (headway, reroute), as
+        a runner's: it never gave up the hill, so it walked the same failing way. Live Reflection 20261130-195130,
+        Morbix (Legendary), 45 s in a 2 u patch below the first hill, the nav flipping between the ramp and a slightly
+        cheaper way past a step it would not take ("edge stop")."""
+        if goal[0] != "objective" or snap is None or snap.mode != "king" or snap.hill is None or s.order.point is None:
+            return False
+        r = (snap.hill_r or 2.5) + 0.5
+        return dist(goal[1], snap.hill) < r and dist(s.order.point, snap.hill) < r
 
     def runner_objective(s, goal):
         """(custom, Nov 23) Is goal the objective a runner is sent for (its order's point, a way point on it, the live
         point)? Never banned (headway, the bans in decide): it reroutes instead (reroute)."""
         return goal[0] == "objective" and getattr(s.order, "role", None) == "runner" and s.order.point is not None
 
-    def reroute(s, now, me, goal):
+    def way_ahead(s, me, goal, T, steps=REROUTE_AHEAD):
+        """(custom, Nov 30) The point `steps` nav steps (0.25 u) on along the way the nav takes now from me to goal (its
+        jump and human ways, no hazards): the way that failed, for the hill's reroute. Its next waypoint flickered
+        between two ways in a near tie (Reflection: 21.7 against 22.4), and a spot on the wrong one closed the good
+        way. None: no way read."""
+        try:
+            human = bool(getattr(T, "hjumps", None) or getattr(T, "hroutes", None))
+            st = T.path_ahead(me.pos, goal, n=steps, jump=s.nav_jumps(), human=human)
+        except Exception:
+            return None
+        return st[-1] if st and (st[-1] - me.pos).flat() > 0.5 else None
+
+    def reroute(s, now, me, goal, aim=None):
         """(custom, Nov 23, the owner: "They need to have the ability to reroute. If the route they take fails they go
         the next route that makes it reachable. I think they shouldnt ban runners anymore") A runner's way to its
         objective stalled (headway): the spot it stalled at, REROUTE_R round its next waypoint, is a hazard to its route
@@ -10772,7 +10926,7 @@ class Bot:
         last REROUTE_MAX of them, kept while the objective is the same. Live Renegade CTF 20261123-223329, 345-385 s:
         three runners 2-8 u from their flag, still on its stand, waited for a defender to look away and for their
         shields; 6 s with no progress banned the flag for 30 s and they took guns lying under the stand instead."""
-        aim = getattr(s, "wp", None)
+        aim = aim if aim is not None else getattr(s, "wp", None)     # (custom, Nov 30: the hill's, way_ahead)
         if aim is None or (aim - me.pos).flat() < REROUTE_R + 0.5:
             to = goal[1] - me.pos
             n = to.flat()
@@ -10789,7 +10943,8 @@ class Bot:
     def reroute_hazards(s, now):
         """The spots a runner's route goes round now (reroute): ((x, y, z, r), ...), while its objective is the same."""
         spots = getattr(s, "reroute_spots", None)
-        if not spots or getattr(s.order, "role", None) != "runner" or s.order.point is None:
+        # (custom, Nov 30) any role's: a runner's, and the hill scorer's (hill_objective), each kept to its order's point
+        if not spots or s.order.point is None:
             return ()
         okey = s._goal_key(("objective", s.order.point))
         live = [h for h in spots if h[4] > now and h[5] == okey]

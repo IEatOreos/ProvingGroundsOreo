@@ -68,6 +68,47 @@ The owner asked "What is the accuracy of an easy bot with an assault rifle", the
 - The full suite ran 2089 tests. 5 fail: the 2 known `test_layout_lifts` failures and 3 `test_bot_sim` Population failures. Those 3 fail with this change taken out too, so they are not from it.
 - Not yet tested in game. It takes effect from the next match; the match running when it was made keeps the old rule.
 
+### No bot rounds through a sloped pane of glass that doesn't break: Breakpoint's Blue rockets building, 2026-12-02
+
+The owner's bug report (Breakpoint, TU BTB Team Slayer, `logs/bug_reports/reach_dlc_invasion_20261202-203331`): "They shoot through blue building on breakpoint the glass window they cant".
+
+**What the trace showed:**
+- The Blue rockets building's west wall is a slope of no-break glass (`dlc_m60_glass_panel_no_break_ice_cave`, `wall_kinds.json` window_floor), rising from the floor at x -22.75 to a glass roof (to x -14, y -1 to 3).
+- The owner was inside at 70-87 s and 130-136 s. Bots on the blue base side (15-30 u off) fired at him through it: 161 of 7,912 bot shots in the match. RebelScout alone fired about 30 from the blue base's top at 82-83 s.
+- The chest line was blocked. The line to his head slid in under the rising slope without crossing any one cell's level: `_ray`'s floor test compares each sample with its own cell only. The Nov 18 slide check (`_slides_under`, Pinnacle's bowl) covered placed Forge pieces only.
+
+**Now (`brain/terrain.py`, new `Terrain._glass_decks`, `_slides_under` takes the ray's mode):**
+- The slide check covers the level's own glass decks that stop rounds too (sight passes them, shots do not) on shot and solid lines.
+- Sight is unchanged: the bots still see a man behind the glass and go round for a shot (`s.glassed`), as at a flat window.
+
+**Checked offline on live traces (every bot fire press, the shot line before / after):**
+- Breakpoint (this match): 7,087 -> 6,926 shot lines clear (the 161 through the glass); seen 7,267 both.
+- Boneyard (`v8d2f4510`, 20261126-200304): 12,537 -> 12,368 clear, at two buildings' no-break panes; seen unchanged. A few of these skim a pane's top edge at eye height.
+- Forge World (`vc75cf403`, 20261202-201916) and Reflection (`v8af4c9a9`, 20261122-163607): no change.
+- Most maps have glass of this kind (window_floor that doesn't break), so the rule reaches every one of them.
+
+**Validation:** new `tools/test_breakpoint_glass.py` (4 tests, this variant's real terrain and the live lines; with the check off they slide through again). `test_breakpoint_sight`, `test_piece_slide_los`, `test_piece_top_los`, `test_learn_shot_through`, `test_demon_fire` and other related tests still pass. Import check ok. Not tried in a game yet.
+
+### No path through the corner of a wall turned off the grid: Mt. Lam Lam's flag bunker, 2026-12-02
+
+The owner's bug report (Mt. Lam Lam, TU Multi Flag CTF, `logs/bug_reports/reach_forge_halo_20261202-201916`): "The bots get stuck on this wall on mt lam lam on red base where flag is".
+
+**What the trace showed:**
+- Red's flag stand (-25.15, -8.32) is inside an `ff_bunker_full` turned off the grid.
+- 8 bots of both teams pushed into its west wall 27 times, 166 s in all (RebelScout 69 s, once 17 s), each from inside at about (-26.5, -8.5) toward a waypoint 0.6 u away through the wall.
+- The nav drew that wall as a staircase of single 0.25 u wall cells. Where two of them meet only at a corner, a diagonal step ((-26.75, -8.5) -> (-27.0, -8.25)) passed between them: 0.8 u of walking through a solid wall.
+- The corner rule from Nov 6 (Blood Cavern) covered this only on a diagonal **drop**; in and outside the bunker are level.
+
+**Now (`brain/terrain.py`, new `Terrain.flat_corner_rule`, `_build_nav`):**
+- A level diagonal step between two cells walled at chest and head height costs `LID_COST` too, as the drop's corner does: beyond any detour, never cut (a bot standing there can still leave).
+- The nav cache hashes the code, so every map's nav rebuilds once by itself.
+
+**Checked offline before it went in (scratch copy, rule off / on):**
+- Mt. Lam Lam: 386 corners priced; inside -> the waypoint 0.8 -> 4.4 u (out by the bunker's opening); flag stand -> outside west 4.1 -> 6.1 u; every node still reachable; build 6.7 -> 6.9 s.
+- Player positions of the owner's games on cells now reached only past a priced corner: Mt. Lam Lam 2 of 33,765; Refinery (`vc814743e`) 2 of 33,048; Tempest (`v1c6d1b1d`) 0 of 37,044.
+
+**Validation:** new `tools/test_flat_corner.py` (2 tests, real Mt. Lam Lam nav; with the rule off the walk through the wall is back to 0.8 u). Import check ok. Not tried in a game yet.
+
 ### Banshee pilots chain backflips crossing the map and circle their man between bombs, 2026-12-02
 
 The owner, asked to build the drill plans: "Yes, all pilots" (every pilot tier, not Noble first). This is the movement part: drill 1 ("Momentum chaining, good movement for crossing the map, not shooting") and drill 4 ("Drift Flipping, Orbital Strafing": his friend kept "his target in his reticle/sight on me the entire time while moving around the base"), from `logs/drill_capture_20261202-170149`. The owner on RB: it "can be used as repositioning, while it recharges".
@@ -314,6 +355,92 @@ The owner, after Renegade (`trace_reach_forge_halo_20261201-195932`, MS3S and Mi
   - The view was on the man a median 1.0-1.15 s before each bomb, and turning a median 10-13 deg/s. There were no "too fast" holds.
   - Easy bots miss half their DMR shots at a Banshee (`banshee_miss`) and move slowly, so this does not show the rate against Normal or higher.
   - A short mixed-team match just before (`20261201-202547`): Mercy (Noble) had 5 bombs and 3 kills.
+
+### A Falcon pilot keeps circling its gunners' man through a flicker: no spinning, 2026-11-30
+
+The owner: "sometimes when the bots are flying the falcon, they will start spiniing in circles for a long time". Then: "also feel like the falcon gunners arent very efficient".
+
+**What the traces showed** (Forge World 20261129-004457, -005846, -210611):
+- A gunned Falcon's pilot has two ways to steer: hover side on to the man its gunners are on ("circle"), or fly its trip ("path"). In the first game the pilot's man came and went every other tick: 512 of 548 circle spells lasted 1-3 ticks, about 470 switches a minute.
+- Each switch turned the commanded heading 90-180 degrees, and the height goal flipped between strafing and travel height. The pilot turned up to 2.4 times in 15 s inside a 2-5 u box.
+- The gunners' men stayed a median 24-40 u off (the side guns fire within 30 u, `FALCON_GUN_MAX_FIRE`), and they fired 16-31% of their seat time. The hover meant to hold 8-12 u (`FALCON_GUN_RANGE`) never held long enough to close in.
+
+**Now (`brain/bot.py`, new `FALCON_CIRCLE_HOLD`, `drive`):**
+- A Falcon pilot (any VTOL with gunners) keeps circling its gunners' man for 2 s past the last tick it had him, while he is alive and known. Each real tick on him starts the 2 s again; after that it flies its trip as before.
+- The circle itself, the gunners' aim and their fire range are unchanged. The gunners should do better once the hover holds its range; that is not measured yet.
+
+**Validation:** new `tools/test_falcon_circle_hold.py` (4 tests): a man seen every other tick is circled throughout; with the hold at 0 it flips again; the hold ends 2 s after the last sighting; not for a dead man. Full suite: 2,024 tests, with the same 2 `test_layout_lifts` Cage failures as before. Import check ok. Not tried in a game yet.
+
+### King of the Hill: a stuck hill scorer takes another way, Reach guns taken on a held Use, teammates nearer the hill, 2026-11-30
+
+The owner: "Bots struggle to play king of the hill on reflection". Then: "the teammates should still be in the vincintity. Fix the unreachable hill, Theyre all reachable. A bot even walked through each one of them. Just make them get their guns faster, and get to the hill faster. They stall making decisions".
+
+**What the two Reflection games showed** (`logs/trace_reach_52_ivory_tower_20261130-195130` and `-200612`):
+- The hill was empty 55% and 41% of the time. After a hill moved, the first bot reached it 10-40 s later, sometimes not in its minute.
+- In the first 20 s after a move each bot switched goals 3-9 times (gun, hunt, fight, hill).
+- Gun trips took 23% of bot time (about 1,200 bot-seconds), and only 64 of 473 ended with the gun taken (23 of 218 in the second game). Reach tapped Use; its swap wants it held, as Halo 4's did. 12ab34cd tapped 2 s on a gun with the gun to swap out in hand and took nothing, then stood 17 s on the spot, rested after the failed try, while the team's power run (2.42) kept outscoring the hill (1.72).
+- Morbix, posted on the first hill (z 245.3), spent 45 s in a 2 u patch below it. In this variant's nav, a way west past a step (to a lift a player rode) was a near tie with the ramp up (21.7 against 22.4 from the ramp's foot). The bot would not take that step ("edge stop"), turned back, and the waypoint flipped between the two ways. A hill goal was never given up (`headway`), so the same failing way was tried all along.
+
+**Now:**
+- `brain/bot.py`: Reach takes a gun on a held Use (`REACH_HOLD_TAKE`), every mode. Halo 2 and Halo 3 still tap.
+- `brain/bot.py`: when a gun's spot is given up (4 s with nothing taken, or a rested spot), the team's run for it ends too (`Bot.drop_fetch_at`). `brain/director.py` `power_runs` does not send a bot back to a spot it gave up lately.
+- `brain/bot.py`: the bot posted on the hill (`hill_objective`) reroutes a stalled way as runners do (`headway`, `reroute`, `reroute_hazards`). The spot gone round is 14 nav steps (3.5 u) along the way the nav is taking (`way_ahead`, `REROUTE_AHEAD`), not its flickering waypoint, which could close the good way. The spots go with the hill (the order's point). Offline on the variant's nav, from each of four stuck spots, the next waypoint becomes the ramp.
+- `brain/director.py`: the hill scorer (`Director.hill_scorer`) is not sent on power runs, and one already running is called back. The watchers still are. It still takes guns on its way.
+- `brain/director.py`: King's watch spots are the power positions within `KING_WATCH_R` (10 u, was 16), then the rings of 9, 6 and 4 u as before. Oddball's are unchanged.
+
+**Validation:** new `tools/test_king_hill_faster.py` (12 tests). `tools/test_h4_pickup_board.py`: the Reach case now holds (it pinned the tap), plus a Halo 3 tap case. Full suite: 2,020 tests, with the same 2 `test_layout_lifts` Cage failures as before. Import check ok. Not tried in a game yet: the held Use in Reach is inferred from Halo 4's fix and the failed taps, not seen in game.
+
+### KD Warriors go back to a hot spot where they made 3 kills, 2026-11-30
+
+The owner: "any bot that picks a hot spot stays until it dies, and then will choose another. Lets make it to where if a bot in a hotspot got 3 or more kills at that spot it will go back".
+
+**Now (`brain/director.py`, new `KD_KEEP_KILLS`, `track_events`, `kd_orders`):**
+- A kill credited to a KD Warrior (the enemy went down while it was fighting him, the director's existing credit) counts for its hot spot when it stands within 8 u of the spot (`KD_DIED_R`).
+- Dead at its spot with 3 or more such kills in that life: the next life goes back to the same spot. Under 3: another spot, as before.
+- The count starts again each life and with each new spot, so the spot must pay again to be kept.
+- If a teammate KD Warrior holds that spot by then, it still takes another (`KD_APART`, unchanged).
+- Dying away from its spot: back to it, as before. Take Space and Noble's hot spot visits are unchanged.
+
+**Validation:** new `tools/test_kd_keep_spot.py` (4 tests). `test_squad_styles` passes. Full suite: 2,007 tests, with the same 2 `test_layout_lifts` Cage failures as before. Import check ok. Not tried in a game yet.
+
+### Reach: a bot low on its precision gun goes for a loose one within 40 u, every tier, 2026-11-30
+
+The owner: "when they run out of DMR ammo, they will hold their assault rifle out and not shoot from long range ... I would rather them seek out another precision weapon, or they can learn how to pick up DMR ammo off the ground". Then: "All tiers, and any precision weapon within 40u, 50% or lower in their last mag".
+
+**Before:**
+- The trip for ammo (`rearm_point`) went only when every gun was empty, or the gun in hand was low. An empty DMR with a loaded AR was neither.
+- The "better gun nearby" rule skipped any gun a bot already carried, so a dead player's DMR was never seen as a refill.
+- Live Forge Halo 20261129-201955: 9 empty-DMR spells, one bot 119 s and then 147 s, another 66 s, mostly ended by dying.
+
+**Now (`brain/bot.py`, new `PRECISION_LOW_*`, `PRECISION_PICKUP`, `Bot.precision_low`, `Bot.precision_low_score`, `rearm_point`):**
+- Reach, every tier. The trigger: every precision gun it carries (DMR, Needle Rifle, Magnum) is on its last magazine with no reserve, at half a full magazine or under (DMR 7 of 15), or empty.
+- It then goes to the nearest loose DMR, Needle Rifle, Magnum or Sniper within 40 u. Walking over its own kind refills it; another kind is swapped in (the existing pickup rules choose the gun to give up).
+- Score: the Halo 4 empty-main-gun score (3.25). With rounds left, it shoots a man in sight first; empty, it stays only for a man within 12 u (the AR's fight). Held back, it scores 0.9, the existing low-gun score.
+- The Sniper does not trigger it (its last rounds are kept, as before). Other games are unchanged.
+
+**Validation:** new `tools/test_precision_refill.py` (11 tests). `test_reach_ammo` and `test_demon_odds` pass. Full suite: 2,003 tests, with the same 2 `test_layout_lifts` Cage failures as before. Import check ok. Not tried in a game yet.
+
+### A flag carrier never walks back to a lane point: only those between it and home, 2026-11-29
+
+The owner's bug report (Refinery Multi Flag, `logs/bug_reports/reach_forge_halo_20261129-211902`): "Comehonorface took the flag almost to oujr base back to middle, carrying it towards their base". Then: "I just want diffrernt lanes to be used. Not always the fastest lane. I just dont want them tracking back towards a waypoint when the flag is already near base".
+
+**What the trace showed:**
+- ComeHonorFace (team 0) picked up the enemy flag lying at (11.6, 32.4), 55 u of walking from home.
+- `pick_route(home=True)` gave him the lane point (27.4, 39.3) 12 u up a tower. On map variants with no drawn lanes, the lanes are the power positions.
+- Reaching that point was 241 u of walking, by mid. The bot drops a lane point only once it is within 5 u, or nearer home measured flat (31 u against the point's 22 u), so it kept it.
+- He carried the flag north, from y 32 to y 77, and died there at 600 s.
+
+**Now (`brain/director.py`, new `Director.ahead_of`, `pick_route(at=, goal=)`):**
+- When choosing a carrier's route home, each lane or sneak route is cut to its waypoints from the first one between the carrier and home, by walking: nearer the carrier than home is, and nearer home than the carrier is.
+- A lane with no such point is not an option. With none left, the carrier goes straight home.
+- The choice among the rest is unchanged: threat, skill, chance, the Rusher's sneak routes.
+- A runner's way out and the walk itself are unchanged.
+
+**Checked on Refinery's real lanes (offline, 40 picks each):**
+- From the live pickup spot: straight home 40 of 40.
+- From their flag stand: 4 different floor-level lanes (14 / 11 / 10 / 5), none of the three on high.
+
+**Validation:** new `tools/test_carrier_lane_ahead.py` (4 tests). Full suite: 1,992 tests, with the same 2 `test_layout_lifts` Cage failures as before. Not tried in a game yet.
 
 ### Banshee pilots turn back after a short way out on every map, as on Boneyard, 2026-11-29
 
