@@ -12,7 +12,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 from brain import profiles                                  # noqa: E402
 from brain.bot import Order                                 # noqa: E402
 from brain.core import FlagState, PlayerState, Snapshot, Vec   # noqa: E402
-from brain.director import HOLD_AT_R, Director              # noqa: E402
+from brain.director import CARRY_MAJORITY, HOLD_AT_R, Director   # noqa: E402
 from test_ctf_defender import RED, BLUE, director           # noqa: E402
 
 HOLD = Vec(-5, 0, 0)             # our base's second hold (director(): holds[0][1:]), the post a carrier waits at
@@ -58,10 +58,12 @@ class HoldSlotsTests(unittest.TestCase):
         self.assertEqual([sl[2] for sl in escorts(slots)], ["aggression"])
 
     def test_no_standoff_no_guard(self):
-        """Our flag home: no standoff, the carry play's escorts (unchanged)."""
+        """Our flag home: no standoff, the carry play's escorts: since Dec 2 (carrier priority escorts) picked as
+        "carry_escort", stronger first, while CARRY_MAJORITY is on; "aggression" as before with it off."""
         snap, _ = standoff(HOLD, ours_out=False)
         slots = director().role_slots(100, snap, 6)
-        self.assertTrue(all(sl[2] == "aggression" for sl in escorts(slots)))
+        fit = "carry_escort" if CARRY_MAJORITY else "aggression"
+        self.assertTrue(all(sl[2] == fit for sl in escorts(slots)))
         self.assertGreater(len(escorts(slots)), 1)
 
     def test_at_hold_spot_radius(self):

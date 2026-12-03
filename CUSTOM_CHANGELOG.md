@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### CTF test: the carrier's escorts are "carry_escort" now, 2026-12-02
+
+- The Dec 2 carrier priority escorts (`brain/director.py` `CARRY_MAJORITY`, `docs/CARRIER_PRIORITY_ESCORTS_DESIGN.md`) pick our carrier's escorts, with no standoff, as `carry_escort` (stronger first) instead of `aggression`. `tools/test_ctf_hold_guard.py` `test_no_standoff_no_guard` still expected `aggression` and failed.
+- The test now expects `carry_escort` while `CARRY_MAJORITY` is on, and `aggression` with it off. No game code changed.
+- All 37 CTF tests pass.
+
 ### Kick logging: who joins, leaves and is removed, in the lobby and the match, 2026-12-02
 
 The owner: his friends get kicked or black-screened after he changes their teams, or backs out of Project Noble matchmaking and searches again (several games loading into Spire). His guess: the bots refill the lobby while they are still in it, one player too many. Asked to add logging first: "Yes, add logging".
