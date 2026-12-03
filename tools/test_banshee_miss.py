@@ -59,8 +59,8 @@ class BansheeMissTests(unittest.TestCase):
         off = (c - (o + d * t)).length()
         self.assertAlmostEqual(off, BM.MISS_R, delta=0.05)          # (the round's nearest pass: 1.6 u off its middle)
 
-    def test_only_a_dmr_press_and_only_a_banshee(self):
-        bot, me, snap = scene("novice", TIPPED, weapon="assault_rifle")
+    def test_only_a_dmr_or_ar_and_only_a_banshee(self):
+        bot, me, snap = scene("novice", TIPPED, weapon="magnum")
         self.assertFalse(any(BM.apply(bot, 10.0 + k, me, snap, Action(fire=k % 2 == 0)) for k in range(200)))
         bot, me, snap = scene("novice", TIPPED)
         snap.vehicles[0]["kind"] = "warthog"
@@ -68,6 +68,31 @@ class BansheeMissTests(unittest.TestCase):
         bot, me, snap = scene("novice", TIPPED)
         held = [BM.apply(bot, 10.0 + k * 0.03, me, snap, Action(fire=True)) for k in range(50)]
         self.assertLessEqual(sum(held), 1)                         # (one roll a press, not a tick)
+
+    def test_ar_fire_by_tier_as_a_share_of_its_fire(self):
+        # (custom, Dec 2, the owner: "Yes, add the AR") the same chances, rolled per AUTO_SPELL of held fire
+        for tier, (base, flip) in (("novice", (0.5, 1.0)), ("average", (0.35, 0.7)), ("strong", (0.25, 0.65)),
+                                   ("top", (0.15, 0.5)), ("demon", (0.0, 0.5))):
+            for up, want in ((UPRIGHT, base), (TIPPED, flip)):
+                bot, me, snap = scene(tier, up, weapon="assault_rifle", seed=7)
+                ticks = [BM.apply(bot, 10.0 + k / 30.0, me, snap, Action(fire=True)) for k in range(30 * 400)]
+                self.assertAlmostEqual(sum(ticks) / len(ticks), want, delta=0.05, msg=f"{tier} {up}")
+
+    def test_ar_spell_sprays_one_side_then_rolls_again(self):
+        bot, me, snap = scene("novice", TIPPED, weapon="assault_rifle", seed=2)
+        acts = [Action(fire=True) for _ in range(12)]
+        wide = [BM.apply(bot, 10.0 + k / 30.0, me, snap, a) for k, a in enumerate(acts)]   # (one spell: 0.4 s)
+        self.assertTrue(all(wide))                                        # (flipping: Easy always wide)
+        self.assertEqual(len({(round(a.yaw, 4), round(a.pitch, 4)) for a in acts}), 1)    # (one side all spell)
+        BM.apply(bot, 10.5, me, snap, Action(fire=False))                 # (let go: the next burst rolls anew)
+        self.assertIsNone(bot.banshee_spell)
+
+    def test_ar_spell_rolls_again_when_a_flip_starts(self):
+        bot, me, snap = scene("demon", UPRIGHT, weapon="assault_rifle", seed=3)
+        self.assertFalse(BM.apply(bot, 10.0, me, snap, Action(fire=True)))   # (level: Demon never wide)
+        snap.vehicles[0]["up"] = TIPPED
+        BM.apply(bot, 10.03, me, snap, Action(fire=True))
+        self.assertTrue(bot.banshee_spell["flip"])                       # (re-rolled at once, the flip's 50%)
 
     def test_the_flip_is_held_a_moment(self):
         bot, me, snap = scene("top", TIPPED)

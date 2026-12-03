@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Banshee misses cover the Assault Rifle too, 2026-12-02
+
+The owner asked "What is the accuracy of an easy bot with an assault rifle", then "Trace the current match and see the easy bots accuracy on the banshees", then "Yes, add the AR".
+
+**Why (trace `trace_reach_forge_halo_20261202-204808`, all Easy, ARs and magnums, first 686 s):**
+- The bots fired 1,983 AR rounds at flown Banshees, at a median range of 30 u.
+- Their aim passed within 1.6 u of the craft's middle for 79% of those rounds: 92% under 15 u, 84% at 15-30 u, 74% at 30-50 u and 70% beyond.
+- Easy bots killed all 3 Banshee pilots who died.
+- The miss rule (`brain/banshee_miss.py`) only took DMR presses, so none of this AR fire could miss.
+
+**Change (`brain/banshee_miss.py`):**
+- The Assault Rifle is in it (`AUTO_GUNS`), with the same chances per tier, level and flipping (`MISS`).
+- Its trigger is held, not pressed, so the roll is per `AUTO_SPELL` (0.4 s) of held fire, not per press (`auto_spell`).
+- A spell that misses sprays `MISS_R` (1.6 u) off the craft's middle, on one side, for the whole spell. That way a burst goes wide the way a person's does, not jumping every tick.
+- If the craft starts to flip mid-spell, the spell is rolled again at once with the flip chance. Letting go of the trigger ends the spell.
+- The DMR rule is unchanged: one roll per press.
+
+**Validation:**
+- `tools/test_banshee_miss.py` has 3 new tests:
+  - AR fire goes wide for each tier's share of its fire, level and flipping, within 5%;
+  - a spell sprays one side and ends when the trigger is let go;
+  - a flip mid-spell rolls again.
+- The test that said the AR never misses now checks the magnum instead.
+- The full suite ran 2089 tests. 5 fail: the 2 known `test_layout_lifts` failures and 3 `test_bot_sim` Population failures. Those 3 fail with this change taken out too, so they are not from it.
+- Not yet tested in game. It takes effect from the next match; the match running when it was made keeps the old rule.
+
 ### Banshee pilots chain backflips crossing the map and circle their man between bombs, 2026-12-02
 
 The owner, asked to build the drill plans: "Yes, all pilots" (every pilot tier, not Noble first). This is the movement part: drill 1 ("Momentum chaining, good movement for crossing the map, not shooting") and drill 4 ("Drift Flipping, Orbital Strafing": his friend kept "his target in his reticle/sight on me the entire time while moving around the base"), from `logs/drill_capture_20261202-170149`. The owner on RB: it "can be used as repositioning, while it recharges".
