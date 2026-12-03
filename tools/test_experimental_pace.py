@@ -61,9 +61,9 @@ class RuleTests(unittest.TestCase):
     def tearDown(self):
         botmod.BOT_PROFILES.clear()
 
-    def run_rule(self, tier):
+    def run_rule(self, tier, x=-13.0):
         b, me = bot(tier)
-        him = PlayerState(1, 1, "noble", Vec(-13.0, 0.0, 0.0), weapon="dmr", weapons=["dmr"], ammo=[45], mag=[15],
+        him = PlayerState(1, 1, "noble", Vec(x, 0.0, 0.0), weapon="dmr", weapons=["dmr"], ammo=[45], mag=[15],
                           yaw=0.0, is_bot=True)
         him.shield, him.health = 0.75, 1.0
         botmod.BOT_PROFILES[(MAP, 1)] = prof("noble")
@@ -84,6 +84,19 @@ class RuleTests(unittest.TestCase):
         self.assertGreaterEqual(b.last_odds, botmod.ODDS_BREAK)
         self.assertFalse([k for k in scores if k[0] == "retreat"])
 
+    def test_change_3_breaks_off_down_to_4_u(self):
+        # (Dec 3, change 3: at 4-8 u fighting a losing trade out died 8 of 10 times over the day's two games)
+        b, scores = self.run_rule("experimental", x=-6.0)
+        self.assertEqual([v for k, v in scores.items() if k[0] == "retreat"], [ODDS_BREAK_SCORE])
+        b, scores = self.run_rule("experimental", x=-3.0)       # within EXP_BREAK_CLOSE_R: fought out
+        self.assertFalse([k for k in scores if k[0] == "retreat"])
+        self.assertTrue(any("fight it out" in n for n in b.notes))
+
+    def test_everyone_else_keeps_8_u(self):
+        self.assertEqual(X.break_close_r(B("experimental"), botmod.BREAK_CLOSE_R), X.EXP_BREAK_CLOSE_R)
+        for tier in ("noble", "demon", "mythic", "top"):
+            self.assertEqual(X.break_close_r(B(tier), botmod.BREAK_CLOSE_R), 8.0)
+
     def test_no_chase_of_a_full_equal_out_of_sight(self):
         b, me = bot("experimental")
         me.shield = 1.0
@@ -100,6 +113,7 @@ class HookTests(unittest.TestCase):
     def test_bot_reads_it(self):
         src = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
         self.assertIn("return experimental.enemy_acc(s, prof, odds_model.acc_of(e, prof, s.game), s.game)", src)
+        self.assertIn("elif close <= experimental.break_close_r(s, BREAK_CLOSE_R):", src)
 
 
 if __name__ == "__main__":

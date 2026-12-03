@@ -24,6 +24,14 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    that pace (enemy_acc); every other man and bot as before. Cover was in reach (regroup_cover, Asylum's terrain) at
    4 of its 8 such moments; 3 of those 4 ended in its death. Also: a full man of its calibre out of its sight is no
    longer chased at full against full (chase_ok, CHASE_ODDS 1.3; even is 1.0), only once he is hurt.
+
+3. Break off closer (Dec 3, from his second Experimental vs Noble 1v1 on Asylum, logs/trace_reach_forge_halo_20261203-
+   165740, 40-34, him in it but in no kill): Experimental won at 0-3 u (11-5) and past 9 u (15-10) and lost at 3-9 u
+   (14-19; at 6-9 u 4-8, hit first in 7 of those 8 deaths). The odds break-off is skipped with an aware man within
+   BREAK_CLOSE_R (8 u, from Halo 4 Demons against people, Nov 9). Over both of the day's Experimental vs Noble games,
+   the moments a bot was losing by the odds at an equal's pace: at 4-8 u fighting on died 8 of 10 times, backing off 1
+   of 3; under 4 u fighting on died 3 of 3. Experimental fights it out only within EXP_BREAK_CLOSE_R; the rest of the
+   rule (losing, cover it reaches in time) as before.
 """
 import json
 import os
@@ -36,6 +44,7 @@ STORE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 FALLS_FILE = "experimental_falls.json"
 SAVE = True                         # (tests: False)
 
+EXP_BREAK_CLOSE_R = 4.0             # u: 3. an aware man this near: it fights it out (Bot BREAK_CLOSE_R 8)
 FALL_HAZARD_R = 1.4                 # u: a route goes round a drop point by this much
 FALL_GOAL_R = 3.0                   # u: no goal this near a drop point or the edge it went off
 FALL_Z = 2.0                        # u: ... on about its floor
@@ -201,3 +210,9 @@ def enemy_acc(bot, prof, acc, game):
     if prof is None or game != "reach" or not profiles.fixed_experimental(bot.p):
         return acc
     return odds.OWN_ACC.get(getattr(prof, "label", None) or getattr(prof, "tier", None), acc)
+
+
+def break_close_r(bot, default):
+    """3. Experimental: the range within which a losing fight is fought out, not broken off (EXP_BREAK_CLOSE_R); default
+    (Bot.BREAK_CLOSE_R) for every other bot."""
+    return EXP_BREAK_CLOSE_R if profiles.fixed_experimental(bot.p) else default

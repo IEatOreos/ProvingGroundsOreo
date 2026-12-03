@@ -12273,7 +12273,7 @@ class Bot:
         if losing and (aware or getattr(s.per, "attacker_id", None) in dict(th)):
             if slayer and s.trades([t for _, t in th]):
                 s.note(f"odds {o:.2f}: losing, but a kill first: trade")
-            elif close <= BREAK_CLOSE_R:
+            elif close <= experimental.break_close_r(s, BREAK_CLOSE_R):   # (custom, Dec 3: Experimental's own)
                 # (custom, Nov 9: a man on it this close follows it to any cover: it fights it out. BREAK_CLOSE_R)
                 s.note(f"odds {o:.2f}: he is on me at {close:.1f} u: fight it out")
             else:

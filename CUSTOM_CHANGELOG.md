@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Experimental change 3: breaks off a losing trade down to 4 u, 2026-12-03
+
+- From the owner's second Experimental vs Noble 1v1 on Asylum, with Packhunter off (`logs/trace_reach_forge_halo_20261203-165740`). He was in it but in no kill, and ended it at 22 minutes.
+  - Experimental 40 kills, 34 deaths (K/D 1.18); Noble 34, 40 (0.85). No falls. Experimental's order was "hunter" all match, never an escort on him.
+  - Change 2 at work: where a bot was losing by the odds at an equal's pace, Experimental backed off 8 of 13 times and died 6 of 13; Noble backed off 1 of 11 and died 10 of 11.
+  - By range, Experimental won at 0-3 u (11-5) and past 9 u (15-10), and lost at 3-9 u (14-19). At 6-9 u it lost 4-8, hit first in 7 of those 8 deaths.
+- The odds break-off is skipped with an aware man within `BREAK_CLOSE_R` (8 u, from Halo 4 Demons against people, Nov 9). Over both of the day's Experimental vs Noble games, the losing moments by range:
+  - At 4-8 u, fighting on died 8 of 10 times and backing off 1 of 3.
+  - Under 4 u, fighting on died 3 of 3.
+  - Past 8 u, fighting on died 11 of 16, backing off 5 of 13.
+- `brain/experimental.py` `break_close_r`: Experimental fights it out only within `EXP_BREAK_CLOSE_R` (4 u). The rest of the rule is unchanged: it must be losing, with cover it reaches in time.
+- Checked and dropped: Take Space's "on to the spot, fighting him on the way". Its first sightings ended no worse than head-on ones (Experimental died in 13 of 41 against 10 of 34).
+- `brain/bot.py`: one line, in `Bot.demon_odds_rules`. Every other bot keeps 8 u.
+- Validation:
+  - `tools/test_experimental_pace.py` gains 2 tests: at 6 u it breaks off and at 3 u it fights it out; every other difficulty keeps 8 u.
+  - `test_experimental_*` (21), `test_demon_*` (254), `test_noble_*` (118), `test_mythic_*` (7), `test_reach_team_demon` (17) and `test_squad_styles` (17) pass.
+- Untested in game. The 4-8 u backed-off sample is 3.
+
 ### Experimental: no Packhunter, 2026-12-03
 
 - The owner, after quitting a game he was in: "turn off Packhunter for expirimental. I forgot its trying to follow me around". As a Packhunter (80% of Noble's rolls), Experimental took him as its pack leader and escorted him. Last game its order was "escort" on him.
