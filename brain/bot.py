@@ -12445,7 +12445,8 @@ class Bot:
         """(custom, Nov 18) Man e's share of the odds' pace: in Reach a bot's by its difficulty (BOT_PROFILES), a person
         odds.ACC's; Halo 4 as before (odds.ACC person / bot)."""
         prof = BOT_PROFILES.get(((s.map or {}).get("name"), e.id)) if getattr(e, "is_bot", False) else None
-        return odds_model.acc_of(e, prof, s.game)
+        # (custom, Dec 3: Experimental, a bot of its own calibre at its own pace)
+        return experimental.enemy_acc(s, prof, odds_model.acc_of(e, prof, s.game), s.game)
 
     def own_pace(s):
         """(custom, Nov 18) Its own share of the odds' pace: Demon's DEMON_ACC, Mythic's own (odds.own_acc), in every

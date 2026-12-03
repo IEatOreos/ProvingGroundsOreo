@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Experimental change 2: an equal's pace in its fight odds, 2026-12-03
+
+- From the owner's Experimental (AshenBlade11) vs Noble (Qwibbs) 1v1 on Asylum: to 200, with the timer ending it (`logs/trace_reach_forge_halo_20261203-151059`). The owner played on Experimental's team, so his 10 deaths (all to Noble) are left out.
+  - Experimental: 100 kills, 64 deaths, K/D 1.56, no falls (change 1 learned no new edge).
+  - Noble: 64 kills, 101 deaths (100 to Experimental, 1 fall), K/D 0.63.
+  - The trace kept positions for the last 15 minutes only. In them, most kills were close trades: 13 of 17 times, Noble killed Experimental while hurt itself (0.5-1.5 of 2.0 left).
+  - Experimental often took the first DMR rounds at 13-25 u from a man still full and fought on.
+- The cause: its fight odds (`Bot.demon_odds_rules`) read a Noble at `REACH_ACC`'s 0.52 of the pace and itself at 1.0. So a fight two or three rounds down read about 1.1 (won), and the break-off at 0.6 never came.
+  - Replayed with the man at his own pace, both bots, past `BREAK_CLOSE_R`, where that put the odds under 0.6 and 0.52 did not: fought on 10 times, 6 died; backed off 7 times, 2 died.
+  - Of Experimental's 8 such moments, `regroup_cover` on Asylum's terrain had cover in reach at 4. Three of those 4 ended in its death.
+- `brain/experimental.py` `enemy_acc`, Experimental in Reach only:
+  - An enemy bot of its own calibre (a difficulty in `odds.OWN_ACC`: Demon, Mythic, Noble, Experimental) is read at the pace that bot reads itself at.
+  - People, every other bot, Halo 4, and every other difficulty's reading: as before.
+  - It also means a full man of its calibre out of sight is chased only once he is hurt (`chase_ok`, `CHASE_ODDS` 1.3; even is 1.0).
+- `brain/bot.py`: one line, in `Bot.enemy_acc`.
+- Validation:
+  - New `tools/test_experimental_pace.py` (6 tests) passes: the table; Experimental three rounds down at 13 u to a Noble one round down breaks off to cover where Noble in its place fights on; the chase.
+  - `test_experimental_*` (18), `test_demon_*` (254), `test_noble_*` (118), `test_mythic_*` (7) and `test_reach_team_demon` (17) pass.
+  - The full suite: 2185 tests, 3 failures, none in these rules. `test_no_demon_wheelman` passes alone (order in the full run). Two failures are in the collaborator's uncommitted lift and cannon work (`test_layout_lifts` cannon throw, Tempest cannons).
+- Untested in game. A break-off needs cover within its reach (about 1.6-2.2 u at the shields seen); elsewhere it fights it out as before.
+
 ### Experimental change 1: fall memory, 2026-12-03
 
 - From the owner's Noble vs Demon baseline, a 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-145022`). Snipers were left on by accident, and the match ended on time, Demon 20 - Noble 12.

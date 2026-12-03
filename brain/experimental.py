@@ -12,12 +12,24 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    more, FALL_DROP u or more below the highest it stood in its last FALL_WINDOW s, with no damage taken on the way down
    (replayed over that match's 38 deaths: Noble's 4 falls and nothing else; a man sniped just after a 2 u step off a
    platform had landed, so he was no longer dropping).
+
+2. An equal's pace (Dec 3, from his Experimental vs Noble 1v1 on Asylum to 200, logs/trace_reach_forge_halo_20261203-
+   151059, him in the game on Experimental's team, his kills and deaths left out): Experimental 100 kills, 64 deaths;
+   Noble 64 kills (and 10 of his), 101 deaths. Its fight odds (brain/odds.py, Bot.demon_odds_rules) read a Noble at
+   REACH_ACC's 0.52 of the pace and itself at 1.0, so two equal bots looked 2 to 1 its way: one or two DMR shots
+   down to a man still full it read the fight as won (1.1) and fought on; the odds break-off (under 0.6) never came.
+   Replayed over the traced last 15 minutes (both bots, past BREAK_CLOSE_R, the man at its own pace putting the odds
+   under 0.6 where 0.52 did not): fought on 10 times, 6 died; backed off 7 times, 2 died. Experimental reads an enemy
+   bot of its own calibre (a difficulty with its own pace in odds.OWN_ACC: Demon, Mythic, Noble, Experimental) at
+   that pace (enemy_acc); every other man and bot as before. Cover was in reach (regroup_cover, Asylum's terrain) at
+   4 of its 8 such moments; 3 of those 4 ended in its death. Also: a full man of its calibre out of its sight is no
+   longer chased at full against full (chase_ok, CHASE_ODDS 1.3; even is 1.0), only once he is hurt.
 """
 import json
 import os
 from collections import deque
 
-from . import profiles
+from . import odds, profiles
 from .core import Vec
 
 STORE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "user")
@@ -180,3 +192,12 @@ def _cells(fl):
                         out.add(("objective", x, y))
         _CELLS[k] = tuple(sorted(out))
     return _CELLS[k]
+
+
+def enemy_acc(bot, prof, acc, game):
+    """2. Experimental in Reach: an enemy bot of its own calibre (prof's difficulty in odds.OWN_ACC: Demon, Mythic, Noble,
+    Experimental) at the pace that bot reads itself at, not REACH_ACC's share; acc (odds.acc_of's) for every other man,
+    bot and game, and for every other bot."""
+    if prof is None or game != "reach" or not profiles.fixed_experimental(bot.p):
+        return acc
+    return odds.OWN_ACC.get(getattr(prof, "label", None) or getattr(prof, "tier", None), acc)
