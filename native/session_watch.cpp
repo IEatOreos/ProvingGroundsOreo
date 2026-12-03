@@ -229,6 +229,49 @@ static SRWLOCK g_people_lock = SRWLOCK_INIT;
 static sw_person g_people[SW_PEOPLE];
 static int g_npeople, g_me_team = -1;
 static bool is_bot_id(uint64_t id) { return (id & 0xFFFFFFF000000000ull) == 0xB07B07B000000000ull; }
+
+// (custom, Dec 2) kickwatch, log only (the owner's friends kicked or black-screened after team changes and searches
+// again; reach.cpp has the match's side). The lobby's side, with the time and not under the 400 lines' cap above: each
+// person who comes, goes or changes team, and the lobby's count (you, the people, the bots the list wants) whenever it
+// changes; "OVER 16" when that count is more than a match holds
+static volatile LONG g_kw_lines;
+static bool kw_line() { return InterlockedIncrement(&g_kw_lines) <= 4000; }
+static void kw_time(char out[16]) {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    sprintf_s(out, 16, "%02u:%02u:%02u.%03u", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+}
+static void kw_people(const sw_person* was, int nwas, const sw_person* now, int nnow) {   // (called under the lock)
+    char tm[16];
+    kw_time(tm);
+    for (int i = 0; i < nwas; i++) {
+        int k = 0;
+        while (k < nnow && now[k].id != was[i].id) k++;
+        if (k == nnow) { if (kw_line()) logf("kickwatch %s: lobby: %s left (was on team %d)", tm, was[i].name, was[i].team); }
+        else if (now[k].team != was[i].team && kw_line())
+            logf("kickwatch %s: lobby: %s moved from team %d to team %d", tm, now[k].name, was[i].team, now[k].team);
+    }
+    for (int k = 0; k < nnow; k++) {
+        int i = 0;
+        while (i < nwas && was[i].id != now[k].id) i++;
+        if (i == nwas && kw_line()) logf("kickwatch %s: lobby: %s joined (team %d)", tm, now[k].name, now[k].team);
+    }
+}
+static void kw_count(int bots) {                         // the lobby's count, when it changes (refresh_tick)
+    static int was = -1;
+    AcquireSRWLockShared(&g_people_lock);
+    int people = g_npeople;
+    ReleaseSRWLockShared(&g_people_lock);
+    int key = people * 64 + bots;
+    if (key == was || !kw_line()) return;
+    was = key;
+    char tm[16];
+    kw_time(tm);
+    int total = 1 + people + bots;
+    logf("kickwatch %s: lobby: you + %d people + %d bots wanted = %d%s", tm, people, bots, total,
+         total > HB_MAX_PLAYERS ? " OVER 16" : "");
+}
+
 int mcc_player_team() {
     AcquireSRWLockShared(&g_people_lock);
     int t = g_me_team;
@@ -286,6 +329,10 @@ static void note_me(const uint8_t* msg) {
     bool changed = np != g_npeople || (me_team >= 0 && me_team < 8 ? me_team : -1) != g_me_team;
     for (int i = 0; i < np && !changed; i++)
         changed = people[i].id != g_people[i].id || people[i].team != g_people[i].team;
+    sw_person was[SW_PEOPLE];                             // (custom, Dec 2) kickwatch: who came, went or moved
+    int nwas = g_npeople;
+    memcpy(was, g_people, sizeof(sw_person) * nwas);
+    if (changed) kw_people(was, nwas, people, np);
     memcpy(g_people, people, sizeof(sw_person) * np);
     g_npeople = np;
     g_me_team = me_team >= 0 && me_team < 8 ? me_team : -1;
@@ -373,6 +420,7 @@ static void refresh_tick() {
     sw_want w;
     uint64_t want = wanted_bots(w);
     if (w.n) ask_emblems(w);
+    if (mcc_menu_state() == 0) kw_count(w.n);            // (custom, Dec 2) kickwatch: the lobby's count
     if (mcc_menu_state() != 0) g_listed = 0;              // (the next lobby gets a new list)
     if (want != want_was) { want_was = want; tries = 0; }
     if (want == g_listed || tries >= 5) return;

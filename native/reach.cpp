@@ -929,6 +929,172 @@ static void hr_mb_add(uint8_t* tls, int index, int slot, const uint8_t* cfg) {
          ruser, (unsigned long long)id, (int)(int8_t)cfg[0x98]);
 }
 
+// (custom, Dec 2) kickwatch, log only (the owner: "Yes, add logging"). His friends were kicked or black-screened after
+// he changed their teams, or backed out of a Project Noble search and searched again (several games loading into
+// Spire; his guess: the bots refilled the lobby while they were still in it, one player too many). botcore_pg65.log
+// could not show it: that MCC run had no such game, and the session list's lines stop at 400. With netbots on, while
+// haloreach.dll is hooked: every 250 ms (botcore's main loop) the Reach session's state, host, machines (peers) and
+// members, one line with the time whenever any of them changes, and a line for each member or machine that comes or
+// goes; and every call of the game's member and machine removals (FUN_18039d7f8, FUN_18039d0ac) with its callers
+// ("botcore" = this mod). "FULL" marks 16 members; "NO SLOT" a real machine with no member while that is so. Reads only
+static volatile LONG g_kw_lines;                     // (a cap: never floods the log)
+static bool kw_line() { return InterlockedIncrement(&g_kw_lines) <= 4000; }
+static void kw_time(char out[16]) {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    sprintf_s(out, 16, "%02u:%02u:%02u.%03u", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+}
+static void kw_member(const uint8_t* s, int j, char* out, size_t cap) {
+    const uint8_t* e = s + 0x1740 + (size_t)j * 0xB0;
+    wchar_t name[17] = {};
+    memcpy(name, e + 0x20, 32);                       // (the configuration's name, as hr_mb_add copies it)
+    for (int k = 0; k < 16 && name[k]; k++) if (name[k] < 0x20) { name[k] = 0; break; }
+    sprintf_s(out, cap, "member %d (%s \"%ls\", id %016llx, machine %d, user %d, team %d)", j,
+              hr_mb_is_bot(s, j) ? "bot" : "person", name, (unsigned long long)*(const uint64_t*)(e + 4),
+              *(const int32_t*)(e + 0xC), *(const int32_t*)(e + 0x10), (int)(int8_t)e[0x99]);
+}
+static const char* kw_kind(const uint8_t* s, int p) {
+    return hr_peer_standin(s, p) ? "stand-in" : p == *(const int32_t*)(s + 0x40) ? "host" : "real";
+}
+
+static void hr_kw_tick() {
+    if (!g_netbots || !g_hr) return;
+    static ULONGLONG last;
+    ULONGLONG now = GetTickCount64();
+    if (now - last < 250) return;
+    last = now;
+    static bool had;                                  // a session at the last look
+    static int w_state, w_host, w_me;
+    static uint32_t w_peers, w_members, w_standin;
+    static uint64_t w_id[HB_MAX_PLAYERS];
+    static int32_t w_count[17];
+    char tm[16];
+    __try {
+        uint8_t* so = *(uint8_t**)(g_hr + HR_SESSION);
+        uint8_t* s = so ? *(uint8_t**)(so + 0x18) : nullptr;
+        if (!s) {
+            if (had && kw_line()) { kw_time(tm); logf("kickwatch %s: no Reach session", tm); }
+            had = false;
+            return;
+        }
+        int state = *(int32_t*)(s + 0x60EF8), host = *(int32_t*)(s + 0x40), me = *(int32_t*)(s + 0x4464);
+        uint32_t peers = *(uint32_t*)(s + 0x5C) & 0x1FFFF, members = *(uint32_t*)(s + 0x173C) & 0xFFFF, standin = 0;
+        uint64_t id[HB_MAX_PLAYERS] = {};
+        int32_t count[17] = {};
+        for (int j = 0; j < HB_MAX_PLAYERS; j++) if (members >> j & 1) id[j] = *(uint64_t*)(s + 0x1744 + (size_t)j * 0xB0);
+        for (int p = 0; p <= 16; p++) {
+            if (!(peers >> p & 1)) continue;
+            count[p] = *(int32_t*)(s + 0x60 + (size_t)p * 0x158 + 0x140);
+            if (hr_peer_standin(s, p)) standin |= 1u << p;
+        }
+        if (had && state == w_state && host == w_host && me == w_me && peers == w_peers && members == w_members &&
+            !memcmp(id, w_id, sizeof id) && !memcmp(count, w_count, sizeof count))
+            return;
+        if (!kw_line()) return;
+        kw_time(tm);
+        int people = 0, bots = 0;
+        for (int j = 0; j < HB_MAX_PLAYERS; j++) if (members >> j & 1) (hr_mb_is_bot(s, j) ? bots : people)++;
+        char line[640];
+        int at = sprintf_s(line, "kickwatch %s: session state %d, host machine %d, this machine %d, machines %05x, members "
+                           "%04x: %d people + %d bots = %d of 16%s;", tm, state, host, me, peers, members, people, bots,
+                           people + bots, people + bots >= HB_MAX_PLAYERS ? " FULL" : "");
+        for (int p = 0; p <= 16 && at > 0 && at < (int)sizeof line - 48; p++)
+            if (peers >> p & 1) at += sprintf_s(line + at, sizeof line - at, " m%d %s %d", p, kw_kind(s, p), count[p]);
+        logf("%s", line);
+        if (had) {
+            for (int p = 0; p <= 16; p++) {
+                bool now_in = peers >> p & 1, was_in = w_peers >> p & 1;
+                if (now_in && !was_in) logf("kickwatch %s:   machine %d came (%s)", tm, p, kw_kind(s, p));
+                if (!now_in && was_in) logf("kickwatch %s:   machine %d went (it was %s)", tm, p, w_standin >> p & 1 ? "a stand-in" : "real");
+            }
+            for (int j = 0; j < HB_MAX_PLAYERS; j++) {
+                bool now_in = members >> j & 1, was_in = w_members >> j & 1;
+                if (was_in && (!now_in || id[j] != w_id[j]))
+                    logf("kickwatch %s:   member %d went (id %016llx, %s)", tm, j, (unsigned long long)w_id[j],
+                         (w_id[j] >> 32) == 0xB07B07B0u ? "a bot" : "a person");
+                if (now_in && (!was_in || id[j] != w_id[j])) {
+                    char m[160];
+                    kw_member(s, j, m, sizeof m);
+                    logf("kickwatch %s:   %s came", tm, m);
+                }
+            }
+        }
+        for (int p = 0; p <= 16; p++) {                // a real machine whose person has no member
+            if (!(peers >> p & 1) || (standin >> p & 1)) continue;
+            bool has = false;
+            for (int j = 0; j < HB_MAX_PLAYERS && !has; j++)
+                has = (members >> j & 1) && *(int32_t*)(s + 0x1740 + (size_t)j * 0xB0 + 0xC) == p;
+            if (!has)
+                logf("kickwatch %s:   %s machine %d has no member%s", tm, kw_kind(s, p), p,
+                     people + bots >= HB_MAX_PLAYERS ? ": NO SLOT (all 16 taken)" : "");
+        }
+        had = true;
+        w_state = state; w_host = host; w_me = me; w_peers = peers; w_members = members; w_standin = standin;
+        memcpy(w_id, id, sizeof id);
+        memcpy(w_count, count, sizeof count);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        had = false;
+        if (kw_line()) logf("kickwatch: the session was unreadable");
+    }
+}
+
+// the game's member and machine removals, logged with their callers (then run as they were)
+static const uintptr_t HR_KW_PEER_REMOVE = 0x39D0AC;   // (= HR_PEER_REMOVE; FUN_18039d7f8 is HR_MB_REMOVE)
+typedef void(__fastcall* hr_kw_remove_fn)(uint8_t* m, int i);
+static hr_kw_remove_fn o_kw_peer_remove, o_kw_mb_remove;
+static uint8_t* g_hr_kw;                             // the haloreach.dll they are on
+
+static void kw_callers(char* out, size_t cap) {
+    void* f[5] = {};
+    USHORT n = RtlCaptureStackBackTrace(2, 4, f, nullptr);   // (past this and the hook)
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCWSTR)&kw_callers, &self);
+    int at = 0;
+    out[0] = 0;
+    for (USHORT i = 0; i < n && at >= 0 && at < (int)cap - 40; i++) {
+        HMODULE m = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)f[i], &m);
+        if ((uint8_t*)m == g_hr_kw && m)
+            at += sprintf_s(out + at, cap - at, " haloreach+%llx", (unsigned long long)((uint8_t*)f[i] - (uint8_t*)m));
+        else if (m && m == self)
+            at += sprintf_s(out + at, cap - at, " botcore+%llx", (unsigned long long)((uint8_t*)f[i] - (uint8_t*)m));
+        else
+            at += sprintf_s(out + at, cap - at, " %p", f[i]);
+    }
+}
+
+static void __fastcall h_kw_mb_remove(uint8_t* m, int index) {
+    __try {
+        if (m && index >= 0 && index < HB_MAX_PLAYERS && kw_line()) {
+            char tm[16], who[160], by[200];
+            kw_time(tm);
+            kw_member(m - 0x30, index, who, sizeof who);
+            kw_callers(by, sizeof by);
+            logf("kickwatch %s: the game removes %s, called from%s", tm, who, by);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    o_kw_mb_remove(m, index);
+}
+
+static void __fastcall h_kw_peer_remove(uint8_t* m, int peer) {
+    __try {
+        if (m && peer >= 0 && peer <= 16 && kw_line()) {
+            const uint8_t* s = m - 0x30;
+            char tm[16], by[200];
+            kw_time(tm);
+            kw_callers(by, sizeof by);
+            int on = 0;
+            for (int j = 0; j < HB_MAX_PLAYERS; j++)
+                on += ((*(const uint32_t*)(s + 0x173C) >> j) & 1) && *(const int32_t*)(s + 0x1740 + (size_t)j * 0xB0 + 0xC) == peer;
+            logf("kickwatch %s: the game removes machine %d (%s, %d member(s) on it, %d of 16 members), called from%s", tm,
+                 peer, kw_kind(s, peer), on, __popcnt(*(const uint32_t*)(s + 0x173C) & 0xFFFF), by);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    o_kw_peer_remove(m, peer);
+}
+
 // (custom, Nov 15) netrelay, netbots=3/4: the bots' input to the joined machines. The member bots showed on a joined
 // Xbox's scoreboard on the right team but still slid without animation: a joined machine moves and animates a remote
 // player from that player's input (a 0x4C-byte action), which the host sends each tick, and the bots' never went out.
@@ -1753,6 +1919,31 @@ static void hr_chk_hook(uint8_t* mod) {
         __except (EXCEPTION_EXECUTE_HANDLER) {}
         g_hr_drop = nullptr;
     }
+    if (g_hr_kw) {                                    // (custom, Dec 2) kickwatch's removal hooks, the old load's
+        __try { MH_RemoveHook(g_hr_kw + HR_KW_PEER_REMOVE); MH_RemoveHook(g_hr_kw + HR_MB_REMOVE); }
+        __except (EXCEPTION_EXECUTE_HANDLER) {}
+        g_hr_kw = nullptr;
+    }
+    if (g_netbots) {
+        static const uint8_t pr[8] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C },
+                             mr[8] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83 };
+        bool code = !memcmp(mod + HR_KW_PEER_REMOVE, pr, 8) && !memcmp(mod + HR_MB_REMOVE, mr, 8);
+        g_hr_kw = mod;                                // (before the hooks run: their callers are named by it)
+        if (code && hr_mh_create(mod + HR_KW_PEER_REMOVE, (void*)&h_kw_peer_remove, (void**)&o_kw_peer_remove) == MH_OK) {
+            if (hr_mh_create(mod + HR_MB_REMOVE, (void*)&h_kw_mb_remove, (void**)&o_kw_mb_remove) == MH_OK) {
+                MH_EnableHook(mod + HR_KW_PEER_REMOVE);
+                MH_EnableHook(mod + HR_MB_REMOVE);
+                logf("kickwatch: on (the Reach session's machines and members, and every removal, are logged)");
+            } else {
+                MH_RemoveHook(mod + HR_KW_PEER_REMOVE);
+                g_hr_kw = nullptr;
+                logf("kickwatch: the removal hooks were not made; the session is still watched");
+            }
+        } else {
+            g_hr_kw = nullptr;
+            logf("kickwatch: %s; the session is still watched", code ? "the removal hooks were not made" : "not this haloreach.dll's code, removals not hooked");
+        }
+    }
     if (g_netbots >= 3) {
         static const uint8_t ld[6] = { 0x48, 0x89, 0x5C, 0x24, 0x18, 0x48 };
         if (!memcmp(mod + HR_MB_LOCALDROP, ld, 6) &&
@@ -1792,6 +1983,7 @@ void reach_watch() {
     __try { hooked = h3 == g_hr && !memcmp(h3 + HR_PLAYERS_UPDATE, g_hr_patch, 5); }
     __except (EXCEPTION_EXECUTE_HANDLER) { hooked = false; }
     if (hooked) hr_tp_hook(h3);                       // (custom, Nov 24) third person's camera hooks, once it is on
+    if (hooked) hr_kw_tick();                         // (custom, Dec 2) kickwatch: the session, logged when it changes
     if (hooked) return;
     Sleep(500);
     if ((uint8_t*)GetModuleHandleW(L"haloreach.dll") != h3) return;

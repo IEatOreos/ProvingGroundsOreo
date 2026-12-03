@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Kick logging: who joins, leaves and is removed, in the lobby and the match, 2026-12-02
+
+The owner: his friends get kicked or black-screened after he changes their teams, or backs out of Project Noble matchmaking and searches again (several games loading into Spire). His guess: the bots refill the lobby while they are still in it, one player too many. Asked to add logging first: "Yes, add logging".
+
+**Why:** today's `botcore_pg65.log` has no such game. It holds 4 matches, each 3 people + 13 bots = 16, with both friends' machines relayed the whole time. It does show the lobby's bot list asking for 14 bots with 3 people in it (17) right after a re-deal. The session list's lines stop after 400, so a long evening loses its joins and leaves.
+
+**Now (log only; `native/reach.cpp`, `native/session_watch.cpp`; DLL `botcore_pg66`):**
+- Every line starts `kickwatch` and the time.
+- Reach session, checked every 250 ms, logged when it changes: state, host, machines (host, real, stand-in) and members (people + bots of 16, `FULL`). One line for each machine or member that comes or goes. `NO SLOT` when a real machine has no member while all 16 are taken.
+- Every member or machine removal the game makes (`FUN_18039d7f8`, `FUN_18039d0ac`), with three callers (`haloreach+rva`, or `botcore+rva` for the mod's own).
+- Lobby: each person who joins, leaves or changes team, and the lobby's count (you + people + bots wanted), `OVER 16` past a match's 16.
+- Only with netbots on; at most 4,000 lines each.
+
+**Validation:** `build.bat pg66` builds. `test_reach_third_person` and `test_reload_timing` pass. The two hooked functions' first bytes match `haloreach.dll` on disk. Not yet run in MCC: the next log's `kickwatch: on` line and session lines show it works live.
+
 ### No AR shots at a Banshee past 30 u, 2026-12-02
 
 The owner: "Would it be easier to make them only shoot ar's within 15u? At banshees". Then, after 15 u turned out to leave only 10% of their fire: "Cap at 30 u".
