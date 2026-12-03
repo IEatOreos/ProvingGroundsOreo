@@ -109,7 +109,7 @@ SETTINGS = {"pace": 1 / 3, "grinder_pace": 1.0, "other_pace": 0.074, "btb_lean":
 # "every single bot doing like a percentage roll ... demon ... 75% ... mythic ... 65% ... legendary ... 50% ...
 # Tactician will also have a 50% chance. Then heroic, normal will both have a 25% chance. An easy 5%"; Blind and
 # Scaling, not named, as Legendary; Noble as Demon, Nov 23). sim.grinder_<tier>= in proving_grounds.ini changes one.
-GRINDER_CHANCE = {"demon": 0.75, "noble": 0.75, "mythic": 0.65, "top": 0.50, "tactician": 0.50, "blind": 0.50,
+GRINDER_CHANCE = {"demon": 0.75, "noble": 0.75, "experimental": 0.75, "mythic": 0.65, "top": 0.50, "tactician": 0.50, "blind": 0.50,
                   "scaling": 0.50, "strong": 0.25, "average": 0.25, "novice": 0.05}
 # tiers that play a game every round, one to each match of yours (Nov 19, the owner: "I would like all the demon
 # difficulties to play just as much as me. So they play 1 game to my 1 game"; Noble too, Nov 23: "Yes like demon");
@@ -233,7 +233,7 @@ def tier_of(name, saved, difficulty):
     if key in saved and saved[key][0] in se.TIERS:
         return saved[key][0]
     d = {0: "novice", 1: "average", 2: "strong", 3: "top", 5: "scaling", 6: "demon", 7: "blind", 8: "tactician",
-         9: "mythic", 10: "noble"}.get(difficulty)
+         9: "mythic", 10: "noble", 11: "experimental"}.get(difficulty)
     return d or se.MIXED[se.hash_of(name, 31) % len(se.MIXED)]
 
 

@@ -518,7 +518,7 @@ def pool_name(name):
 
 
 LOBBY_DIFFICULTY = ("Easy", "Normal", "Heroic", "Legendary", "Mixed", "Scaling", "Demon", "Blind", "Tactician", "Mythic",
-                    "Noble")
+                    "Noble", "Experimental")   # (Dec 3: Experimental, 11)
 
 
 def read_lobby(path):
@@ -2122,8 +2122,9 @@ def set_bot_clan(paths, name, clan, running=None):
 
 
 # the bots panel's difficulty keys (native/bots_panel.cpp TIER_KEY, in its order)
-TIER_KEYS = ("novice", "average", "strong", "top", "scaling", "demon", "blind", "tactician", "mythic", "noble")
-NO_WHEELMAN = ("demon", "mythic", "noble")   # (Nov 18) no Wheelman style: Demon's rules (bots_panel.h hb_style_fits)
+TIER_KEYS = ("novice", "average", "strong", "top", "scaling", "demon", "blind", "tactician", "mythic", "noble",
+             "experimental")
+NO_WHEELMAN = ("demon", "mythic", "noble", "experimental")   # (Nov 18) no Wheelman style: Demon's rules (bots_panel.h hb_style_fits)
 POOL_HEADER = ("; Bot Matchmaking (BOTS panel): the queue positions in bot_pool_4v4.txt and bot_pool_8v8.txt, the clans'\n"
                "; reshuffle, and each bot's saved difficulty and play style (saved=<difficulty>,<style>,<name>). A bot with\n"
                "; no line here takes the defaults.\n")

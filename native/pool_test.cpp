@@ -644,7 +644,7 @@ int main(int argc, char** argv) {
                 CHECK(s >= g.lo && s <= g.hi && s == sr_bot(nm, t), "tier %d start %d", t, s);
             }
         }
-        const int bases[HB_TIERS] = { 400, 600, 800, 1300, 1300, 1650, 1300, 950, 1600, 1700 };
+        const int bases[HB_TIERS] = { 400, 600, 800, 1300, 1300, 1650, 1300, 950, 1600, 1700, 1700 };
         for (int t = 0; t < HB_TIERS; t++) CHECK(sr_tier_range(t).base == bases[t], "tier %d base %d", t, sr_tier_range(t).base);
         CHECK(sr_tier_range(HB_TIER_NOBLE).lo == 1600 && sr_tier_range(HB_TIER_NOBLE).hi == 1800 &&
               sr_tier_range(HB_TIER_DEMON).lo == 1550 && sr_tier_range(HB_TIER_DEMON).hi == 1800, "Noble and Demon ranges");

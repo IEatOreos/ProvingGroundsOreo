@@ -113,10 +113,10 @@ class NativeTests(unittest.TestCase):
         rating = (ROOT / "native" / "skill_rating.cpp").read_text(encoding="utf-8", errors="replace")
         rows = re.search(r"RANGE\[HB_TIERS\]\s*=\s*\{(.*?)\n\};", rating, re.S).group(1)
         bases = [int(b) for b in re.findall(r"\{\s*(\d+),", rows)]
-        self.assertEqual(bases, [400, 600, 800, 1300, 1300, 1650, 1300, 950, 1600, 1700])
+        self.assertEqual(bases, [400, 600, 800, 1300, 1300, 1650, 1300, 950, 1600, 1700, 1700])   # (Dec 3: Experimental, Noble's)
         overlay = (ROOT / "native" / "overlay.cpp").read_text(encoding="utf-8", errors="replace")
         names = re.findall(r'"([^"]*)"', re.search(r"DIFF_NAME\[HB_TIERS \+ 1\]\s*=\s*\{([^}]*)\}", overlay).group(1))
-        self.assertEqual(names[8:], ["Mythic", "Noble", "Mixed"])
+        self.assertEqual(names[8:], ["Mythic", "Noble", "Experimental", "Mixed"])   # (Dec 3: Experimental)
 
     def test_names_in_the_tools(self):
         import match_export  # noqa: F401

@@ -119,18 +119,19 @@ def sigmoid(x):
 
 # ---------------------------------------------------------------- tiers, styles
 # bots_panel.cpp TIER_KEY (bot_pool_saved.ini's difficulty names) and its Mixed deal (roster_mixed_tier)
-TIERS = ["novice", "average", "strong", "top", "scaling", "demon", "blind", "tactician", "mythic", "noble"]
+TIERS = ["novice", "average", "strong", "top", "scaling", "demon", "blind", "tactician", "mythic", "noble", "experimental"]
 TIER_NAME = {"novice": "Easy", "average": "Normal", "strong": "Heroic", "top": "Legendary", "scaling": "Scaling",
-             "demon": "Demon", "blind": "Blind", "tactician": "Tactician", "mythic": "Mythic", "noble": "Noble"}
+             "demon": "Demon", "blind": "Blind", "tactician": "Tactician", "mythic": "Mythic", "noble": "Noble",
+             "experimental": "Experimental"}
 MIXED = ["average", "novice", "strong", "top", "demon", "blind"]
-TOP_TIERS = {"top", "blind", "mythic", "demon", "noble"}          # (the owner: "Legendary and above")
+TOP_TIERS = {"top", "blind", "mythic", "demon", "noble", "experimental"}          # (the owner: "Legendary and above")
 # each tier's skill (logit units: a 1.0 edge wins 73% of even fights), in the difficulty picker's order: a simulated
 # bot plays at its tier's, whatever its real matches. Noble (the testing difficulty, Demon's base in game): Demon's
 # (Nov 23, the owner: "Yes like demon")
 TIER_SKILL = {"novice": -1.2, "average": -0.6, "strong": 0.0, "tactician": 0.3, "top": 0.6, "scaling": 0.6,
-              "blind": 0.5, "mythic": 0.85, "demon": 1.1, "noble": 1.1}
+              "blind": 0.5, "mythic": 0.85, "demon": 1.1, "noble": 1.1, "experimental": 1.1}
 SWEAT = {"novice": -0.7, "average": -0.35, "strong": 0.0, "top": 0.45, "scaling": 0.2, "demon": 0.85, "blind": 0.45,
-         "tactician": 0.3, "mythic": 0.65, "noble": 0.85}           # (proving_grounds.cpp sweat_of BY_TIER)
+         "tactician": 0.3, "mythic": 0.65, "noble": 0.85, "experimental": 0.85}           # (proving_grounds.cpp sweat_of BY_TIER)
 # a Noble wins this share of even fights against a Demon, each Noble its own fixed roll in it from its name (Nov 23, the
 # owner: "In the simulations make the nobles 5-10% better than demons"; asked, he chose fights won, each its own roll)
 NOBLE_EDGE = (0.55, 0.60)

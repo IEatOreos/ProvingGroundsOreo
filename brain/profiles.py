@@ -161,6 +161,12 @@ NOBLE = "noble"
 # 20261123-000210, about 2:59). Then (owner: "Demon and Noble to 450") Demon's 450. Each update's step is capped too
 # (bot.TURN_STEP_MAX_S)
 NOBLE_TURN = TURN[DEMON]
+# (custom, Dec 3, owner: "a new experimental difficulty that has all the same baselines as noble difficulty ... trace
+# each match that it plays against the noble difficulty, implement new code into the experimental's difficulty's
+# brain") Experimental: a Noble (fixed_noble is true for it too: every Noble rule, its tune and learned books) under its
+# own label "experimental". In game only, as Noble. What it learns from the live 1v1s against Noble goes behind
+# fixed_experimental, so Noble stays the yardstick
+EXPERIMENTAL = "experimental"
 
 
 def arc_spot(prof):
@@ -183,8 +189,15 @@ def fixed_mythic(prof):
 
 
 def fixed_noble(prof):
-    """(custom, Nov 20) Noble, the testing difficulty: a Demon under its own label (fixed_demon is true for it too)."""
-    return prof.label == NOBLE and prof.tier == DEMON and prof.extra is None
+    """(custom, Nov 20) Noble, the testing difficulty: a Demon under its own label (fixed_demon is true for it too).
+    (Dec 3) Experimental too: Noble's base under its own label (fixed_experimental)."""
+    return prof.label in (NOBLE, EXPERIMENTAL) and prof.tier == DEMON and prof.extra is None
+
+
+def fixed_experimental(prof):
+    """(custom, Dec 3) Experimental: a Noble (fixed_noble) under its own label; the changes from its live matches
+    against Noble go behind this."""
+    return prof.label == EXPERIMENTAL and prof.tier == DEMON and prof.extra is None
 
 
 def demon_eyes(prof):
@@ -423,6 +436,9 @@ def make_profile(tier, personality, rng=random):
     if tier == NOBLE:
         # (Nov 20) Demon's base, its own name; its aim locks on (bot.Aim.noble_lock), its view turns at NOBLE_TURN
         return replace(make_profile(DEMON, personality, rng), label=NOBLE, turn=NOBLE_TURN)
+    if tier == EXPERIMENTAL:
+        # (Dec 3) Noble's base under its own name (fixed_noble and fixed_experimental)
+        return replace(make_profile(NOBLE, personality, rng), label=EXPERIMENTAL)
     if tier == DEMON and personality == "wheelman":
         # (custom, Nov 14, owner: "bots that dont drive passenger vehicles cannot get wheelman") a Demon drives no
         # Warthog, Mongoose or Ghost (vehicles.DEMON_NO_DRIVE), so no Wheelman: the style it plays on foot, Flanker

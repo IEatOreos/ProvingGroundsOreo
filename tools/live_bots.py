@@ -1332,6 +1332,12 @@ def main():
     said_calls = set()            # callouts already in the trace
     everyone = Everyone()         # the world line rows: still time, teammates formed up, who is in sights
     listed = {b["name"].lower(): b for b in panel}
+    if "experimental" in [b.get("tier") for b in panel] + o.tier.split(","):
+        # (custom, Dec 3) a match with an Experimental (profiles.EXPERIMENTAL): Noble's books are read, never written
+        # (noble.SAVE, every noble / noble_habits store), so the Noble it is measured against stays as it was
+        from brain import noble as noble_mod
+        noble_mod.SAVE = False
+        print("Experimental in this match: Noble's learned files are read only", flush=True)
     PACK_LEADER = pack_leader_name()     # (custom, Nov 29) who a Packhunter follows of the people (director.pack_groups)
     dealt = {}                         # team -> bots dealt a style / tier so far (roster_pick)
     flag_before = {}

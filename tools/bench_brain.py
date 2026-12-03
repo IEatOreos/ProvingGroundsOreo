@@ -37,6 +37,8 @@ BASELINE = os.path.join(ROOT, "logs", "bench", "baseline.json")
 
 def tier_of(p):
     from brain import profiles
+    if profiles.fixed_experimental(p):
+        return "experimental"
     if profiles.fixed_noble(p):
         return "noble"
     if profiles.fixed_demon(p):

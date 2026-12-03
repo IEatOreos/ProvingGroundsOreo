@@ -441,7 +441,7 @@ class InGameOnlyTests(unittest.TestCase):
         panel = (ROOT / "native" / "bots_panel.cpp").read_text(encoding="utf-8", errors="replace")
         header = (ROOT / "native" / "bots_panel.h").read_text(encoding="utf-8", errors="replace")
         self.assertIn("#define HB_TIER_NOBLE 9", header)
-        self.assertIn("tier == HB_TIER_NOBLE) && style == HB_STYLE_WHEELMAN", header)
+        self.assertIn("tier == HB_TIER_NOBLE || tier == HB_TIER_EXPERIMENTAL)", header)
         keys = re.findall(r'"([^"]*)"', re.search(r"TIER_KEY\[HB_TIERS\]\s*=\s*\{([^}]*)\}", panel).group(1))
         self.assertEqual(keys[9], "noble")
         self.assertEqual(tuple(keys), botctl.TIER_KEYS)
@@ -449,16 +449,16 @@ class InGameOnlyTests(unittest.TestCase):
         self.assertIn("d == 10 ? HB_TIER_NOBLE", panel)
         self.assertIn("tier == HB_TIER_NOBLE ? 10u", panel)
         shown = re.search(r"DIFF_SHOWN\[DIFF_CHOICES\]\s*=\s*\{([^}]*)\}", panel).group(1)
-        self.assertEqual([int(x) for x in shown.split(",")], [0, 1, 2, 8, 3, 7, 9, 6, 10, 4, 5])
-        self.assertIn("#define DIFF_CHOICES 11", panel)
-        self.assertEqual(panel.count('"Noble", "Mixed", "Scaling" };'), 2)   # Quick setup and the footer
+        self.assertEqual([int(x) for x in shown.split(",")], [0, 1, 2, 8, 3, 7, 9, 6, 10, 11, 4, 5])   # (Dec 3: Experimental)
+        self.assertIn("#define DIFF_CHOICES 12", panel)
+        self.assertEqual(panel.count('"Noble", "Experimental", "Mixed", "Scaling" };'), 2)   # Quick setup and the footer
         self.assertNotIn("<= 9 ?", panel)
         self.assertIn('segmented("tier_nb"', panel)                      # the inspector's Noble row
 
     def test_on_the_site(self):
         """(Nov 23, the owner: Noble on the site and in the simulation, "Yes like demon") The site's difficulty editor
         lists and saves it, as the BOTS panel's last key."""
-        self.assertEqual(service_record.TIER_KEYS[-1], "noble")
+        self.assertEqual(service_record.TIER_KEYS[-2:], ("noble", "experimental"))   # (Dec 3: Experimental after it)
         self.assertIn("noble", service_record.NO_WHEELMAN)
         self.assertEqual(service_record.LOBBY_DIFFICULTY[10], "Noble")
         app = (ROOT / "tools" / "service_record_site" / "app.js").read_text(encoding="utf-8", errors="replace")

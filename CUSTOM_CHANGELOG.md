@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Experimental: a new in-game difficulty with Noble's baseline, 2026-12-03
+
+- The owner: "a new experimental difficulty that has all the same baselines as noble difficulty ... trace each match that it plays against the noble difficulty, implement new code into the experimental's difficulty's brain". He runs the matches in game ("I don't want you running the simulations"): 1v1 on Asylum, no map weapons (the AR and DMR they spawn with), to 25, then to 50 or more. He judges by wins, score margin, K/D and habits, and wants it to learn "as much survivability as possible". One change per game. His first game is a Noble vs Demon baseline.
+- `brain/profiles.py`:
+  - New `EXPERIMENTAL`. `make_profile("experimental")` is Noble's profile under the label "experimental", with every value the same.
+  - `fixed_noble` is true for it, so it gets every Noble rule, the tune and the learned books.
+  - New `fixed_experimental` gate. The changes from its matches go behind it, so Noble stays the yardstick.
+- `tools/live_bots.py`: in a match with an Experimental bot, `noble.SAVE` is off. Noble's learned files (`user/noble_*.json`) are read but never written, so the Noble it plays doesn't drift.
+- Tier name tables gained "experimental", Noble's values: `brain/odds.py`, `tools/botctl.py` (11 in the launch list), `bench_brain`, `bot_sim`, `sim_engine`, `service_record` (`TIER_KEYS`, `NO_WHEELMAN`, `LOBBY_DIFFICULTY`), `match_export`, `observer`, `player_stats`.
+- Native, tier 10 and difficulty 11:
+  - `bots_panel.h`/`.cpp`: the name "Experimental" in cyan, the about text, the key and Noble's rank tours, chevrons and Demon stacking. No Wheelman.
+  - The inspector's Noble row is now Noble | Experimental. Quick setup and the footer bar list it after Noble, and the footer bar is widened from 720 to 800.
+  - `botcore.cpp` (`% 12`, the launch key), `overlay.cpp`, `skill_rating.cpp` (Noble's 1600-1800, base 1700), `proving_grounds.cpp` (Noble's sweat).
+  - Built as `native/bin/botcore_pg67.dll`. It loads at the next MCC start.
+- Validation:
+  - New `tools/test_experimental_difficulty.py` (5 tests) passes.
+  - Tier pins updated in `test_noble_difficulty`, `test_demon_difficulty`, `test_mythic_difficulty`, `test_tactician_difficulty` and `test_mcc_ranks`. Those pass, as do `test_*_difficulty`, `test_noble_*` (118), `test_bot_sim`, `test_squad_styles`, `test_take_space`, `test_tier_budget`, `test_sim_scorecard` and native `pool_test`.
+  - `test_service_record.py` fails at `variant_title` "Pinnacle", the same on a clean HEAD checkout.
+- Untested in game: the panel with 12 difficulty buttons (a long label may clip) and an Experimental match.
+
 ### Territories: attack and defend sides; Land Grab contests enemy captures, 2026-12-02
 
 - The owner: "Territories, same rule applies as Land grab but one team is defense and one team is offense and they take turns attacking and defending. Check if you know these rules and apply it to the bots correctly." His answers: Red defends round 1, the sides swap every round, a captured zone is locked as in Land Grab, the attackers score per capture, four rounds, and the most zones taken over the match wins. For Land Grab: "split it up randomly", meaning 1 or 2 bots contest a neutral zone the enemy is taking and the rest keep taking free ones.

@@ -20,12 +20,15 @@ struct ImFont;
 #define HB_TIER_MYTHIC 8        // hb_bot.tier: Mythic (custom, Nov 13: Legendary, hands halfway to Demon, Demon's eyes)
 #define HB_TIER_NOBLE 9         // hb_bot.tier: Noble (custom, Nov 20: the testing difficulty, Demon's base under its own
                                 // name: brain/profiles.py NOBLE; in game only, not on the Service Record site)
-#define HB_TIERS 10
+#define HB_TIER_EXPERIMENTAL 10 // hb_bot.tier: Experimental (custom, Dec 3: Noble's base under its own name, trained from
+                                // its live matches against Noble: brain/profiles.py EXPERIMENTAL; in game only)
+#define HB_TIERS 11
 #define HB_STYLE_WHEELMAN 7     // (custom, Nov 14) the Wheelman play style: never a Demon's (it drives no Warthog,
                                 // Mongoose or Ghost: brain/profiles.py make_profile); (Nov 18) nor a Mythic's, which plays by
                                 // Demon's rules (profiles.demon_rules, mythic_profile); (Nov 20) nor a Noble's, a Demon
 static inline bool hb_style_fits(int tier, int style) {
-    return !((tier == HB_TIER_DEMON || tier == HB_TIER_MYTHIC || tier == HB_TIER_NOBLE) && style == HB_STYLE_WHEELMAN);
+    return !((tier == HB_TIER_DEMON || tier == HB_TIER_MYTHIC || tier == HB_TIER_NOBLE || tier == HB_TIER_EXPERIMENTAL)
+             && style == HB_STYLE_WHEELMAN);
 }
 
 struct hb_bot {

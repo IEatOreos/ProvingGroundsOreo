@@ -23,6 +23,7 @@ static const sr_range RANGE[HB_TIERS] = {
     { 950, 850, 1100 },     // Tactician
     { 1600, 1500, 1700 },   // Mythic
     { 1700, 1600, 1800 },   // Noble
+    { 1700, 1600, 1800 },   // Experimental (Dec 3: Noble's)
 };
 sr_range sr_tier_range(int tier) { return RANGE[tier >= 0 && tier < HB_TIERS ? tier : 3]; }
 
