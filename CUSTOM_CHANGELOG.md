@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Experimental: no Packhunter, 2026-12-03
+
+- The owner, after quitting a game he was in: "turn off Packhunter for expirimental. I forgot its trying to follow me around". As a Packhunter (80% of Noble's rolls), Experimental took him as its pack leader and escorted him. Last game its order was "escort" on him.
+- `brain/profiles.py` `roll_squad_style`: Experimental gets no play layer (no Packhunter, no KD Warrior). It takes the team's slots, as a Packhunter with nobody to follow already did in a 1v1. Noble, Demon and Mythic keep their roll.
+- Validation: `test_experimental_difficulty` gains a test (Experimental never rolls one, clan or not; Noble still rolls both). `test_experimental_*` (19), `test_squad_styles` (17), `test_noble_*` (118) and `test_carrier_priority` (19) pass. Untested in game.
+
 ### Experimental change 2: an equal's pace in its fight odds, 2026-12-03
 
 - From the owner's Experimental (AshenBlade11) vs Noble (Qwibbs) 1v1 on Asylum: to 200, with the timer ending it (`logs/trace_reach_forge_halo_20261203-151059`). The owner played on Experimental's team, so his 10 deaths (all to Noble) are left out.

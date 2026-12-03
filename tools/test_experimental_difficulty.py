@@ -40,6 +40,18 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(odds.OWN_ACC["experimental"], odds.OWN_ACC["noble"])
 
 
+class SquadStyleTests(unittest.TestCase):
+    def test_no_packhunter(self):
+        # (Dec 3, owner: "turn off Packhunter for expirimental. I forgot its trying to follow me around")
+        rng = random.Random(4)
+        for clan in ("", "NBL"):
+            for _ in range(50):
+                p = profiles.roll_squad_style(make_profile("experimental", "rusher", rng), clan, rng)
+                self.assertIsNone(p.squad_style)
+        got = {profiles.roll_squad_style(make_profile("noble", "rusher", rng), "", rng).squad_style for _ in range(50)}
+        self.assertEqual(got, {profiles.PACKHUNTER, profiles.KD_WARRIOR})      # Noble keeps its roll
+
+
 class NativeTests(unittest.TestCase):
     def test_panel_and_launch(self):
         panel = (ROOT / "native" / "bots_panel.cpp").read_text(encoding="utf-8", errors="replace")
