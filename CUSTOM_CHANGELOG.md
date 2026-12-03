@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Neutral and Multi Bomb: cut-offs on the enemy bomb carrier, 2026-12-02
+
+- The owner, Spire Neutral Bomb: "me and my friend got two good quick pushes with bomb because no one was at their base. Now I dont want a dedicated defender, but I want bots off spawn to either do a bomb check". Then: "Yes, build it".
+- Before this change, since the Nov 29 all-attack change, nobody held our plant site in Neutral or Multi Bomb. An enemy carrier got 2 hunters chasing him from behind, and everyone else stayed forward. No Spire bomb trace was on disk to look at.
+- `brain/director.py`:
+  - New `Director.bomb_cutoffs`, called from the Assault slots in `mode_slots` when the variant has a goal of theirs to plant on (Neutral Bomb, Multi Bomb). While an enemy carries a bomb, up to `BOMB_CUTOFFS` (2) bots get CTF-style cut-off slots on his shortest way to the plant site of ours nearest him. A bot gets one only if it can beat him to a point on that way, so a bot just respawned near home usually gets it.
+  - If nobody is in time anywhere, or he is within 8 u of the site, the bot nearest the site gets a defender slot on it.
+  - The 2 hunters still chase him. With the bomb dropped or ours there are no cut-offs and the kept cut-off points are cleared, so everyone attacks as before. One Bomb's defending side, the last-minute hold and the disarm rule are unchanged. `BOMB_CUTOFFS = 0` turns it off.
+  - `intercepts` now calls a new `cut_offs(snap, carrier, goal, k, alts)` that takes any carrier and goal. CTF calls it exactly as before. `carrier_routes` gained `alts`, and bombs use only the carrier's shortest way, since CTF's other ways start at our flag stand.
+- Tests: new `tools/test_bomb_cutoff.py` (8 tests) covers:
+  - a bot off spawn cutting him off, while one in their base doesn't
+  - at most 2 cut-offs
+  - the site fallback when nobody is in time
+  - Multi Bomb
+  - the bomb dropped
+  - One Bomb unchanged
+  - the switch
+  - slot order
+- `tools/test_assault_all_attack.py`'s stub director now has no bots and no nav, so its "no defender" checks stay as they were.
+- Validation: the full suite ran 2125 tests with 5 failures, none from this change:
+  - the 2 `test_layout_lifts` CageTests failures that were already there
+  - 3 `test_bot_sim` Population failures in the matchmaking population sim, which does not import the director
+- Import check OK. Not tried in a game.
+
 ### CTF test: the carrier's escorts are "carry_escort" now, 2026-12-02
 
 - The Dec 2 carrier priority escorts (`brain/director.py` `CARRY_MAJORITY`, `docs/CARRIER_PRIORITY_ESCORTS_DESIGN.md`) pick our carrier's escorts, with no standoff, as `carry_escort` (stronger first) instead of `aggression`. `tools/test_ctf_hold_guard.py` `test_no_standoff_no_guard` still expected `aggression` and failed.

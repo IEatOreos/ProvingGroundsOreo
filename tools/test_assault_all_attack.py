@@ -25,6 +25,8 @@ def director(state="even"):
     d.spread = lambda p, k, r: p
     d.overlooks = lambda p, n: [p] * n
     d.guard_spots = lambda p, n: [p] * n
+    d.bots = {}                  # (custom, Dec 2: no bot of ours to cut their carrier off: test_bomb_cutoff has those)
+    d.terrain = lambda: (_ for _ in ()).throw(RuntimeError("no nav here"))
     return d
 
 

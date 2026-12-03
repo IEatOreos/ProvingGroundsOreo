@@ -53,6 +53,9 @@ CTF_DEFEND_LEAD = 2         # (custom, Nov 9) CTF: one defender only this many c
 # Bomb's defending side (nothing to plant on) keeps its defenders. Live Tempest Neutral Bomb 20261129-012823: two held
 # our goal 69% of the match. False: the old 2 / 1 / 0
 ASSAULT_ALL_ATTACK = True
+# (custom, Dec 2, the owner) Neutral / Multi Bomb: cut-offs on an enemy bomb carrier's way to our plant site, or one bot
+# onto the site when nobody beats him anywhere (Director.bomb_cutoffs). 0: none, as before
+BOMB_CUTOFFS = 2
 # (custom, Nov 28, the owner: "if the flag carrier is at a flag hold position the team will stop escorting and go back
 # to playing normal" -- "Get our flag back", "1 guard never a Noble Demon or mythic", a person carrying too) A carrier
 # of ours within HOLD_AT_R u of a hold spot (Director.at_hold_spot: the post carry_point sends him to, our base's other
@@ -2738,10 +2741,15 @@ class Director:
         c = snap.player(own.carrier) if own.carrier not in (None, -1) else None
         side = 1 - s.side
         goal = (s.map.get("returns") or {}).get(side) or s.map["flags"].get(side)
+        return s.cut_offs(snap, c, goal, k)
+
+    def cut_offs(s, snap, c, goal, k, alts=True):
+        """intercepts' cut-offs on carrier c's way to goal (any carrier: (custom, Dec 2) Assault's enemy bomb carrier
+        on his way to our plant site too, bomb_cutoffs). alts: carrier_routes' other ways (CTF's, from our stand)."""
         if c is None or not c.alive or goal is None or dist(c.pos, goal) < CUT_NEAR_GOAL or k <= 0:
             return []
         T = s.terrain()
-        routes = s.carrier_routes(c, goal)
+        routes = s.carrier_routes(c, goal) if alts else s.carrier_routes(c, goal, False)
         if not routes:
             return []
         blitz = set((getattr(s, "blitz", None) or {}).get("ids", ()))
@@ -2835,7 +2843,7 @@ class Director:
             return (spot, dc, (dc / CARRIER_PACE - db) / CUT_RUN)
         return None
 
-    def carrier_routes(s, c, goal):
+    def carrier_routes(s, c, goal, alts=True):
         """The ways an enemy carrying our flag (c) may take to goal, each [(point, how far he runs to it)]: the shortest
         from where he is (the nav's field to goal), then, kept per goal for the match, the next shortest from our stand
         (alt_routes) and the enemy's sneak routes reversed (theirs run from their base to our flag), each one he is on
@@ -2850,7 +2858,7 @@ class Director:
             return []
         live = s.line_costs(pts)
         routes = [live]
-        for way in s.alt_routes(goal):
+        for way in (s.alt_routes(goal) if alts else ()):     # (a bomb carrier: his shortest way only)
             rest = s.route_from(way, c.pos)
             if rest is None or rest[-1][1] > CUT_DETOUR * live[-1][1] + 4.0:
                 continue
@@ -3047,8 +3055,14 @@ class Director:
             for it in ours_carried:
                 # (the last minute behind, ASS-MULTI-12: the blitz ends at the pickup, so the plant push is the all in)
                 slots += [("escort", snap.player(it["carrier"]).pos, "aggression")] * (n - 1 if late_behind else 2)
+            cut_set = False
             for it in theirs_carried:
+                if not cut_set and snap.mode == "assault" and enemy_goals and ASSAULT_ALL_ATTACK:
+                    slots += s.bomb_cutoffs(snap, snap.player(it["carrier"]), goals)
+                    cut_set = True
                 slots += [("hunter", it["pos"], "aggression")] * 2
+            if not cut_set and snap.mode == "assault":
+                s._cuts = {}
             c = centre()
             for it in sorted(loose, key=lambda it: dist(it["pos"], c))[:2]:
                 slots += [("runner", it["pos"], "carry")] * (2 if snap.mode == "assault" else 1)
@@ -3350,6 +3364,31 @@ class Director:
                 if dist(q, point) > 1.0 and all(dist(q, o) > 2.0 for o in out):
                     out.append(q)
         return (out + [point] * n)[:n]
+
+    def bomb_cutoffs(s, snap, c, goals):
+        """(custom, Dec 2, the owner: Spire Neutral Bomb, "me and my friend got two good quick pushes with bomb because
+        no one was at their base. Now I dont want a dedicated defender, but I want bots off spawn to either do a bomb
+        check"; "Yes, build it") Neutral Bomb and Multi Bomb (a goal of theirs to plant on, ASSAULT_ALL_ATTACK): an
+        enemy carrying a bomb gets up to BOMB_CUTOFFS cut-offs on his shortest way to the plant site of ours nearest
+        him (cut_offs: those that beat him to a point on it, the just respawned near home first of all); nobody in time
+        anywhere, or he nearly there, one bot, the nearest to the site, goes onto it (arming takes seconds). The mode
+        slots' two hunters still chase him. The bomb dropped or ours: none (everyone attacks). One Bomb's defending side
+        keeps its defenders (no goal of theirs). [] with BOMB_CUTOFFS 0."""
+        if BOMB_CUTOFFS <= 0 or c is None or not c.alive or not goals:
+            return []
+        site = min(goals, key=lambda g: dist(g, c.pos))
+        try:
+            cuts = s.cut_offs(snap, c, site, BOMB_CUTOFFS, alts=False)
+        except Exception:                # (a map with no nav: the site fallback below)
+            cuts = []
+        if cuts:
+            return [("cutoff", q, ("bot", bid)) for q, bid in cuts]
+        blitz = set((getattr(s, "blitz", None) or {}).get("ids", ()))
+        near = [(dist(p.pos, site), b.id) for b in s.bots.values() for p in (snap.player(b.id),)
+                if p is not None and p.alive and not p.has_flag and b.id not in blitz]
+        if not near:
+            return []
+        return [("defender", site, ("bot", min(near)[1]))]
 
     def guard_spots(s, point, n, near=4.0, far=12.0):
         """n spots guarding a point from around it, on about its floor (1.5 u), that see it: LiDAR's cover spots (floor in
