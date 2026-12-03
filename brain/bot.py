@@ -19,6 +19,7 @@ from . import odds as odds_model
 from . import nade
 from . import noble          # (custom, Nov 20) Noble, the testing bot: its tune, shot learning, winning spots
 from . import noble_habits   # (custom, Nov 22) Noble: pre-aim, each person's habits, dodges, team focus
+from . import experimental   # (custom, Dec 3) Experimental's own rules from its traced matches (fall memory)
 from . import banshee_miss   # (custom, Nov 26) DMR shots at a Banshee's pilot may go wide, by tier and its flips
 from . import goose_rules    # (custom, Nov 27) Mongooses only for the objective; the bail drives away first
 
@@ -3955,6 +3956,7 @@ class Bot:
         me0 = snap.player(s.id)
         haz = s.kit.hazards(me0, snap) if me0 is not None and getattr(snap, "deployed", None) else ()
         haz = tuple(haz) + s.reroute_hazards(now)    # (custom, Nov 23: a runner's stalled spots gone round, reroute)
+        haz = haz + experimental.fall_hazards(s, me0, now)   # (custom, Dec 3: Experimental, round where it fell to death)
         if haz:
             nav = (lambda nav0: lambda a, b, **kw: nav0(a, b, hazards=haz, **kw))(nav)
         lanes = s.danger_lanes(me0)
@@ -6054,6 +6056,7 @@ class Bot:
             scores[("patrol", patrol[0])] = 1.25
         s.board_check(me, snap, scores)
         s.stay_on(scores, me, snap, seen)
+        experimental.ban_fall_goals(s, now, scores)   # (custom, Dec 3: Experimental, no goal by where it fell to death)
         bans = getattr(s, "goal_ban", {})
         grab = getattr(s, "grab_point", None)
         for k in [k for k in scores if k[0] in ("objective", "item", "hunt", "hold", "patrol")

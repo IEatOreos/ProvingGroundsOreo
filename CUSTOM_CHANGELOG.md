@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Experimental change 1: fall memory, 2026-12-03
+
+- From the owner's Noble vs Demon baseline, a 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-145022`). Snipers were left on by accident, and the match ended on time, Demon 20 - Noble 12.
+  - `death_autopsy`: Noble died 23 times to Demon's 15, K/D 0.65 vs 1.27.
+  - 4 of Noble's deaths were falls (3 suicides on the scoreboard). All four came on the way to the director's Slayer post (59.6, 200.6, 59.3) on the south edge. Noble went off the floor around (60-65, 199.8-202.2) into the hard kill volume under it (x 43-98, y 186-206, top z 56.9). In the 8 newest Asylum traces, nobody stood near that post except bots falling.
+  - Demon's post was elsewhere, and it never fell.
+- New `brain/experimental.py`, Experimental only (`profiles.fixed_experimental`):
+  - It keeps where it fell to its death, per layout, in `user/experimental_falls.json`, seeded with the four from this match.
+  - Its routes go round each drop point: `fall_hazards`, r 1.4 u, added to the route hazards in `Bot.think`.
+  - No goal of its own (post, item, hold, hunt, patrol) within 3 u of one: `ban_fall_goals`, through `goal_ban`, before `choose_goal`'s ban filter. Its post is swapped for `alt_post`'s spot beside the objective, whose search cells by the edge are banned too.
+  - A new fall is learned when a life ends while still dropping at 2.5 u/s or more, 1.4 u or more below the highest it stood in its last 1.6 s, with no damage taken on the way down. Replayed over this match's 38 deaths, both bots, it read Noble's 4 falls and nothing else. A first rule that measured against a median floor took a Noble sniped just after a 2 u step down for a fall, and missed the fall from the dip by the gap.
+- `brain/bot.py`: three lines (the import and the two calls). Noble and Demon are unchanged: the calls return at once for them.
+- Validation:
+  - New `tools/test_experimental_falls.py` (7 tests) passes, with `test_experimental_difficulty` (5).
+  - `test_noble_*` (118), `test_demon_*` (254), `test_*_difficulty` (54) and `test_take_space` (17) pass.
+  - The brain imports. The cost is about 0.02 ms a think.
+- Untested in game. It needs the same map variant (v8e4a8930) for the seeded falls; another layout learns its own.
+
 ### Experimental: a new in-game difficulty with Noble's baseline, 2026-12-03
 
 - The owner: "a new experimental difficulty that has all the same baselines as noble difficulty ... trace each match that it plays against the noble difficulty, implement new code into the experimental's difficulty's brain". He runs the matches in game ("I don't want you running the simulations"): 1v1 on Asylum, no map weapons (the AR and DMR they spawn with), to 25, then to 50 or more. He judges by wins, score margin, K/D and habits, and wants it to learn "as much survivability as possible". One change per game. His first game is a Noble vs Demon baseline.
