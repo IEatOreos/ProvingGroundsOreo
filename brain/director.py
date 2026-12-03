@@ -2443,9 +2443,11 @@ class Director:
         if snap.mode == "king" and snap.hill is not None:
             return snap.hill
         if snap.mode in ("territories", "headhunter", "infection") and snap.obj_zones:
-            # (custom, Nov 13) Land Grab (Capture Lock): a neutral zone only, theirs is locked
+            # (custom, Nov 13) Land Grab (Capture Lock): a neutral zone only, theirs is locked. (custom, Dec 2)
+            # Asymmetric Territories: the defenders' zones still theirs (defending: ours)
+            d = getattr(snap, "terr_defender", -1) if snap.mode == "territories" else -1
             lock = snap.mode == "territories" and getattr(snap, "terr_lock", False)
-            return min((z for z, r, o in snap.obj_zones if (o == -1 if lock else o != s.team)),
+            return min((z for z, r, o in snap.obj_zones if (o == d if lock or d != -1 else o != s.team)),
                        key=lambda z: dist(z, s.map["points"]["mid"]),
                        default=s.map["points"]["mid"] if lock else snap.obj_zones[0][0])
         if snap.mode in ("assault", "stockpile") and snap.obj_items:
@@ -2966,6 +2968,18 @@ class Director:
         cache[key] = (out + [home] * n)[:n]
         return cache[key]
 
+    def lg_taking(s, snap):
+        """(custom, Dec 2, owner) Land Grab: the neutral zones an enemy stands in (being taken, or held off by us
+        standing in it too: our contesters stay while he does), each with how many of us go to stop it: 1 or 2, drawn
+        the first tick it is seen and kept while it lasts (a new draw for each new taking). {(x, y) rounded: count}."""
+        inside = lambda p, z, r: dist(p.pos, z) <= r + 0.3 and abs(p.pos.z - z.z) < 2.5   # (modes.Watch's test)
+        foes = [p for p in snap.players if p.alive and p.team != s.team]
+        now_taking = {(round(z.x), round(z.y)) for z, r, o in (snap.obj_zones or []) if o == -1
+                      and any(inside(p, z, r) for p in foes)}
+        old = getattr(s, "lg_contest", None) or {}
+        s.lg_contest = {k: old.get(k) or s.rng.choice((1, 2)) for k in now_taking}
+        return s.lg_contest
+
     def mode_slots(s, now, snap, n):
         """Roles for brain/modes.py's game types (Reach). Territories: two take the nearest zone not ours (the one
         with the fewest enemies seen), one holds each zone we own while we have the numbers, the rest cover the
@@ -2983,18 +2997,40 @@ class Director:
         centre = lambda: Vec(sum(p.pos.x for p in mine) / len(mine), sum(p.pos.y for p in mine) / len(mine),
                              sum(p.pos.z for p in mine) / len(mine)) if mine else mid
         slots = []
-        if snap.mode == "territories" and getattr(snap, "terr_lock", False):
+        d = getattr(snap, "terr_defender", -1) if snap.mode == "territories" else -1
+        if d == s.team:
+            # (custom, Dec 2, owner) asymmetric Territories, defending: every zone not yet taken is ours and only the
+            # attackers take; a zone taken stays theirs for the round. One stands inside each zone still ours (standing
+            # in it stops the capture), the one with the most of them by first; one more on that one, the rest cover it
+            # from around. None left: Slayer
+            left = sorted(((z, r) for z, r, o in (snap.obj_zones or []) if o == s.team), key=lambda zr: -seen(zr[0]))
+            if not left:
+                return s.slayer_slots(now, snap, n)
+            slots += [("defender", s.spread(z, 0, 0.6 * r), "camping") for z, r in left]
+            hot, hr = left[0]
+            slots += [("defender", s.spread(hot, 1, 0.6 * hr), "camping")]
+            return slots + [("mid", q, "camping") for q in s.overlooks(hot, n)]
+        if snap.mode == "territories" and (d != -1 or getattr(snap, "terr_lock", False)):
             # (custom, Nov 13, owner) Land Grab (Capture Lock): a zone taken is its taker's for the round, ours or theirs,
             # so nobody guards ours or goes at theirs; two take the neutral one with the fewest of them by, an escort and
             # the overlooks cover it, then the next. None left (the round ends as the last is taken): Slayer. The owner's
             # Powerhouse Land Grab: "Bots are trying to capture points in territories that are already capped. Or theyre
-            # trying to defend them"
-            free = [(z, r) for z, r, o in (snap.obj_zones or []) if o == -1]
+            # trying to defend them". (custom, Dec 2) Asymmetric Territories, attacking: the same push, at the
+            # defenders' zones (those still theirs; one taken is ours for the round)
+            free = [(z, r) for z, r, o in (snap.obj_zones or []) if o == d]   # (Land Grab: d -1, neutral)
             if not free:
                 return s.slayer_slots(now, snap, n)
             c = centre()
             target, tr = min(free, key=lambda zr: (seen(zr[0]), dist(zr[0], c)))
             slots += [("defender", s.spread(target, k, 0.6 * tr), "objective") for k in range(2)]
+            if d == -1 and n >= 4:
+                # (custom, Dec 2, owner: "split it up randomly") Land Grab: a neutral zone an enemy stands in (taking
+                # it) gets 1 or 2 of us, drawn when its taking is first seen, to stand in it and stop the capture (at
+                # most two such zones); the rest keep taking the free ones
+                taking = s.lg_taking(snap)
+                key = lambda z: (round(z.x), round(z.y))
+                for z, r in [(z, r) for z, r in free if key(z) in taking][:2]:
+                    slots += [("defender", s.spread(z, j, 0.6 * r), "objective") for j in range(taking[key(z)])]
             others = sorted((zr for zr in free if zr[0] is not target), key=lambda zr: (seen(zr[0]), dist(zr[0], c)))
             if others and n >= 4:
                 # a second neutral zone gets two of its own (five zones, a 4v4: one push at a time left the rest free)

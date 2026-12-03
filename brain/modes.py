@@ -244,6 +244,7 @@ class Watch:
         s.objs, s.game, s.race, s.race_score = objs, game, None, None   # Race (race_update)
         s.terr_style, s.terr_lock, s.round_total = None, False, None    # Territories' rules (set_territory_rules)
         s.round_base = None               # (custom, Nov 28) each team's score as this round began (territory_round)
+        s.terr_round, s.round_live = 0, False   # (custom, Dec 2) rounds begun (asymmetric: who defends), someone alive
 
     def set_territory_rules(s, rules):
         """(custom, Nov 13, owner: "make the distinction" between Land Grab and Territories) The variant's Territories
@@ -273,6 +274,41 @@ class Watch:
             s.owner.clear()
             s.held.clear()
             s.round_base = {int(k): int(v or 0) for k, v in (snap.score or {}).items()}
+            # (custom, Dec 2) a round counts once, on its first all-dead tick after someone lived in it (the round
+            # change keeps everyone dead for seconds; the pregame has nobody alive yet): asymmetric's sides swap on it
+            if getattr(s, "round_live", False):
+                s.terr_round = getattr(s, "terr_round", 0) + 1
+            s.round_live = False
+        elif any(p.alive for p in snap.players):
+            s.round_live = True
+
+    def asymmetric(s):
+        """(custom, Dec 2, owner) Territories with one side defending (the variant's style Asymmetric; MCC's own
+        TERRITORIES): the defenders own every zone as a round begins, the attackers take them, and a zone taken stays
+        the attackers' for the round (the owner: "same rule applies as Land grab but one team is defense and one team is
+        offense and they take turns"; locked as Land Grab whatever the variant's Capture Lock says). Four rounds, each
+        side attacks twice, the most zones taken over the match wins."""
+        return s.mode == "territories" and getattr(s, "terr_style", None) == "asymmetric"
+
+    def locked(s):
+        """A zone taken stays its taker's for the round: Capture Lock (Land Grab), or asymmetric Territories."""
+        return bool(s.terr_lock) or s.asymmetric()
+
+    def defender(s, snap=None):
+        """(custom, Dec 2) The defending team in asymmetric Territories (else -1): Red (0) in round 1, the sides
+        swapped every round after (the owner's games). Only the attackers score: a round in which the team taken for
+        the defender scored and the other did not had them the wrong way round (a missed or doubled round), so the
+        count is moved on by one."""
+        if not s.asymmetric():
+            return -1
+        d = getattr(s, "terr_round", 0) % 2
+        if snap is not None and s.round_score_moved(snap):
+            got = s.round_scored(snap)
+            if got.get(d, 0) > 0 and got.get(1 - d, 0) <= 0:
+                s.terr_round = getattr(s, "terr_round", 0) + 1
+                s.owner.clear()                   # (rebuilt: the new defender's, the attackers' from the score)
+                d = 1 - d
+        return d
 
     def round_scored(s, snap):
         """(custom, Nov 28) Each team's score this round: the read less round_base (the match's start: 0-0)."""
@@ -299,7 +335,8 @@ class Watch:
             missing = v - sum(1 for o in s.owner.values() if o == team)
             if missing <= 0:
                 continue
-            free = [k for k in range(len(zones)) if s.owner.get(k, -1) == -1]
+            d = s.defender()                              # (asymmetric: the attackers take the defenders' zones)
+            free = [k for k in range(len(zones)) if s.owner.get(k, -1) == (d if d != -1 and team != d else -1)]
             held = sorted((k for k in free if s.held.get(k, (None,))[0] == team), key=lambda k: s.held[k][1])
             near = sorted(((min((dist(p.pos, zones[k][0]) - zones[k][1] for p in alive if p.team == team), default=99.0), k)
                            for k in free if k not in held), key=lambda dk: dk[0])
@@ -546,7 +583,11 @@ class Watch:
             # capture runs faster with more men in it)
             if s.mode == "territories":
                 s.territory_round(snap)          # (first: a new round's own score below)
-            by_score = s.mode == "territories" and s.terr_lock and s.round_score_moved(snap)
+            by_score = s.mode == "territories" and s.locked() and s.round_score_moved(snap)
+            d = s.defender(snap) if s.mode == "territories" else -1
+            if d != -1:                          # (custom, Dec 2) asymmetric: every zone not taken is the defenders'
+                for k in range(len(zones)):
+                    s.owner.setdefault(k, d)
             for k, (pos, r, _) in enumerate(zones):
                 teams = {p.team for p in alive if dist(p.pos, pos) <= r + 0.3 and abs(p.pos.z - pos.z) < 2.5}
                 if s.mode == "territories":
@@ -556,9 +597,11 @@ class Watch:
                         if team != t:
                             since = now
                         s.held[k] = (t, since)
-                        # (Capture Lock: a zone taken stays its taker's for the round)
+                        # (Capture Lock: a zone taken stays its taker's for the round; asymmetric: only the
+                        # attackers take, and only the defenders' zones)
+                        o = s.owner.get(k, -1)
                         if (now - since >= s.capture and not by_score
-                                and not (s.terr_lock and s.owner.get(k, -1) != -1)):
+                                and not (s.locked() and o != -1 and not (o == d != -1 and t != d))):
                             s.owner[k] = t
                     else:
                         s.held.pop(k, None)
@@ -568,7 +611,8 @@ class Watch:
                 out.append((pos, r, s.owner.get(k, -1)))
             snap.obj_zones = out
             if s.mode == "territories":
-                snap.terr_lock, snap.terr_style = s.terr_lock, s.terr_style
+                snap.terr_lock, snap.terr_style = s.locked(), s.terr_style
+                snap.terr_defender = d             # (custom, Dec 2: asymmetric's defending team, else -1)
             if s.mode == "headhunter":
                 # (custom, Nov 12) who carries how many skulls, and which drop point banks (brain/headhunter.py)
                 from .headhunter import Skulls

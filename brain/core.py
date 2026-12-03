@@ -134,6 +134,7 @@ class Snapshot:
     # Grab: a zone taken is its taker's for the round), the style ("symmetric" | "asymmetric" | None not read)
     terr_lock: bool = False
     terr_style: str = None
+    terr_defender: int = -1    # (custom, Dec 2) asymmetric Territories: the team defending this round (modes.Watch)
     obj_items: list = field(default_factory=list)
     obj_goals: dict = field(default_factory=dict)
     infected: int = -1         # Infection: the infected side when the reader knows it (Halo 3: by the zombies' gun)

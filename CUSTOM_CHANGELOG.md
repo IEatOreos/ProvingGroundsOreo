@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Territories: attack and defend sides; Land Grab contests enemy captures, 2026-12-02
+
+- The owner: "Territories, same rule applies as Land grab but one team is defense and one team is offense and they take turns attacking and defending. Check if you know these rules and apply it to the bots correctly." His answers: Red defends round 1, the sides swap every round, a captured zone is locked as in Land Grab, the attackers score per capture, four rounds, and the most zones taken over the match wins. For Land Grab: "split it up randomly", meaning 1 or 2 bots contest a neutral zone the enemy is taking and the rest keep taking free ones.
+- The check found 3 Plot / 5 Plot and Land Grab already played by their rules. Asymmetric Territories was not: the variant's style was read but never used, so every zone started neutral and both teams played it like 3 Plot.
+- `brain/modes.py` `Watch`:
+  - `asymmetric`, `locked` (Capture Lock or asymmetric) and `defender`.
+  - In asymmetric, every zone not taken is the defenders'. Only the attackers take, and only the defenders' zones. A taken zone stays the attackers' for the round, whatever the variant's Capture Lock says.
+  - `territory_round` counts a round once, on its first all-dead tick after someone was alive in it. The pregame and the seconds-long round change don't count twice.
+  - If the team taken for the defender scores while the other doesn't, the count moves on by one and the owners are rebuilt from the score.
+  - `lock_from_score` hands the attackers the defenders' zones.
+  - Publishes `snap.terr_defender` (new `Snapshot` field in `brain/core.py`, -1 when not asymmetric).
+- `brain/director.py`:
+  - Defending (`mode_slots`): one bot stands in each zone still ours, the one with the most enemies near first. One more goes on that zone and the rest cover it from the overlooks. With none left, the team plays Slayer.
+  - Attacking: the Land Grab push (two on the emptiest zone, a second pair with 4+, an escort, the overlooks), aimed at the defenders' zones.
+  - `straight_objective` (Easy bots) runs at those zones, or at our own when defending.
+  - Land Grab: new `lg_taking`. A neutral zone with an enemy standing in it gets 1 or 2 of ours to stand in it. The count is drawn when the taking is first seen and kept while an enemy stays, for at most two zones, only with 4+ bots. The slots come right after the first take pair.
+- Validation: `tools/test_territory_sides.py` (15 tests) passes. Removing the asymmetric rules fails 6 of them, and removing the contest fails 2. `test_land_grab.py` passes unchanged. Full suite: 2140 tests, 5 failures. They are the same 5 already in the working tree: 3 `test_bot_sim` Population and 2 `test_layout_lifts` CageTests. They fail the same way with this change's files reverted to HEAD.
+- Untested in game. Red = team 0 defending first comes from the owner, not a game read. Ownership is still inferred from who stands in a zone, not read from the game.
+
 ### Neutral and Multi Bomb: cut-offs on the enemy bomb carrier, 2026-12-02
 
 - The owner, Spire Neutral Bomb: "me and my friend got two good quick pushes with bomb because no one was at their base. Now I dont want a dedicated defender, but I want bots off spawn to either do a bomb check". Then: "Yes, build it".
