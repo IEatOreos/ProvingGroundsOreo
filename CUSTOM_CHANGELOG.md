@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Experimental change 11: a true opener, 2026-12-03
+
+- From the owner's three "matchmaking" 4v4s on Asylum: mixed difficulties, J1BR an Experimental, XxFatalWafflexX a Demon (`logs/trace_reach_forge_halo_20261203-224023`, `-224746`, `-230029`). The owner: "Waffle is still doing better".
+  - J1BR 59-25 (K/D 2.36), 51 of its kills on Heroic or better. Waffle 72-18 (4.00), 27 of its kills on Heroic or better.
+  - Head to head, Waffle 13-8. In the second game the first hit decided 7 of their 8 duels.
+  - Both moved about two-thirds of the time.
+- The cause: Experimental has Noble's planned opener miss (`Bot.noble_opener_miss`). The first press at a man after 3 s or more without one is aimed just past his edge, at `NOBLE_OPENER_MISS` 0.25 x the swing x his strafe, up to 0.9. A Demon has none. Openers against later presses, the three games:
+  - Experimental 51% (137) against 54% (253);
+  - Demon 59% (150) against 41% (345);
+  - Legendary 55% (93) against 44% (239).
+- `brain/experimental.py` `opener_true`: Experimental aims its opener as its other shots; Noble keeps the miss. `brain/bot.py`: the `noble_opener_miss` call is skipped for it.
+- Also from these games: J1BR's team lost the first two (37-50, 45-50) and won the third (50-42). Waffle's kills came mostly off the weaker bots on its side (Easy, Blind, Tactician).
+- Validation:
+  - `tools/test_experimental_aim.py` gains 2 tests (only Experimental; the miss not asked for it).
+  - `test_experimental_*` and `test_noble_opener` pass.
+  - The full suite: 2231 tests, the same 3 failures as before.
+- Untested in game.
+
 ### Blind gets Legendary's protected DMR and sniper aim, 2026-12-03
 The owner: "The blind difficulty bot last match went 4-13. Why is blind so bad if theyre supposed to mimic legendary but from a numbers game between two difficulties?"; then "Yes, give it".
 - **Why:** Blind's hands are drawn between Legendary's and Demon's, but Legendary's DMR and sniper head shots never use its hands: they go through its protected precision (LEGENDARY_AIM: no aim error) and the head snap at the press. Blind was left out of both (Nov 10), so its DMR fought on its own hands. Live: Asylum 20261203-224746, 4-13 at 28.5 DMR rounds a kill (Legendary 8.4, Demon 6.2); the 8 recent matches with a Blind bot, 16.1 rounds a kill and K/D 0.62 (Legendary 10.0 and 1.03, Normal 15.7 and 0.56).

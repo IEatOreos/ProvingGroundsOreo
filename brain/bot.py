@@ -10017,7 +10017,8 @@ class Bot:
                 if bp is not None:
                     s.noble_point = (tid, now, bp[1], bp[2])
                     s.note(f"noble: his {bp[0]} shows, on it")
-            if profiles.fixed_noble(s.p) and direct_fire and not h4 and me.weapon in NOBLE_MISS_GUNS:
+            if (profiles.fixed_noble(s.p) and direct_fire and not h4 and me.weapon in NOBLE_MISS_GUNS
+                    and not experimental.opener_true(s)):     # (custom, Dec 3: Experimental, no planned miss)
                 miss = s.noble_opener_miss(now, me, target, tid, head)
                 if miss is not None:
                     s.noble_point = (tid, now, miss[0], miss[1])     # (custom, Nov 23: the opener goes just wide)

@@ -98,6 +98,16 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    second a Noble's melee as it dropped off the middle platform (67.6, 210.1, 62.4), the man known 3.6 u off falling to
    0.4 u, was learned as a fall; that entry was taken out of user/experimental_falls.json. The three real falls of the
    first game (20261203-145022) had no man within 16 u.
+
+10. Packhunter back (profiles.roll_squad_style; director.pack_groups: an Experimental's leaders are bots only).
+
+11. A true opener (Dec 3, from his three "matchmaking" 4v4s on Asylum with J1BR an Experimental and XxFatalWafflexX a
+    Demon, logs/trace_reach_forge_halo_20261203-224023, -224746, -230029: "Waffle is still doing better"). The Demon
+    won their duels 13-8, the first hit deciding 7 of 8 in the second. Noble's planned opener miss (Bot.noble_opener_miss,
+    NOBLE_OPENER_MISS 0.25 x the swing x his strafe, up to 0.9: the first press after NOBLE_OPENER_GAP s aimed just past
+    his edge) came with Noble's base: its openers hit 51% (137) against its later presses' 54% (253); the Demon's 59%
+    (150) against 41%, Legendary's 55% against 44%. opener_true: Experimental aims its opener as its other shots.
+    Noble keeps the miss.
 """
 import contextlib
 import json
@@ -462,3 +472,8 @@ def mate_fighting(bot, now, me, snap, team_fights):
         if m is not None and m.alive and m.team == me.team and (m.pos - me.pos).length() <= TEAM_FIGHT_R:
             return True
     return False
+
+
+def opener_true(bot):
+    """11. Experimental: no planned miss on its opener (Bot.noble_opener_miss is not asked); every other bot as it was."""
+    return profiles.fixed_experimental(bot.p)

@@ -51,6 +51,21 @@ class CloseDotTests(unittest.TestCase):
         self.assertIsNone(X.close_dot_look(B("noble"), None, "way", 3.0, g))
 
 
+class OpenerTests(unittest.TestCase):
+    """11. No planned opener miss for Experimental (Bot.noble_opener_miss); Noble keeps its."""
+
+    def test_only_experimental(self):
+        self.assertTrue(X.opener_true(B("experimental")))
+        for tier in ("noble", "demon"):
+            self.assertFalse(X.opener_true(B(tier)))
+
+    def test_the_miss_is_not_asked(self):
+        src = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
+        i = src.index("and me.weapon in NOBLE_MISS_GUNS")
+        self.assertIn("and not experimental.opener_true(s)):", src[i:i + 200])
+        self.assertLess(i, src.index("miss = s.noble_opener_miss(now, me, target, tid, head)"))
+
+
 class HookTests(unittest.TestCase):
     def test_bot_calls_them(self):
         src = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
