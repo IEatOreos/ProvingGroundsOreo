@@ -42,6 +42,12 @@ lives 6-33 s; the owner: "It never actively ran"):
 - While seen it keeps its spot until he sees it there (its spot changed 10-33 times a life, picked every 0.6 s).
 - Its learning never saw a death (0 deaths, no lives, every escape "lived"): the brain does not think while it is dead.
   A gap of RUN_GAP_S or a jump of RUN_JUMP between ticks is a death now, as the fall memory reads one.
+
+Version 4, from the third hunted game (logs/trace_reach_forge_halo_20261204-170214: 15 deaths in 6 minutes, lives 5-73
+s; it moved 75-96% of each life, up from about half): in his sight it ran 1.4-1.9 u/s, under a person's 2.3. A retreat
+with a man in view keeps its aim on him (Bot.act: it fights on the way), so it walked backwards or sideways and never
+sprinted. In his sight, on the way to its spot, it turns its back and runs straight ahead (runner_act, RUN_TURN_STEP a
+tick), its head down.
 """
 import json
 import math
@@ -90,6 +96,7 @@ RUN_NADE_R = (4.0, 20.0)            # u: he is this far off for a grenade betwee
 RUN_NADE_PITCH = -0.55              # rad: down at the floor a few units toward him
 RUN_NADE_TURN = 0.12                # s: turned toward him this long before the press
 RUN_LOOK_DOWN = -0.6                # rad: its view with its back to him
+RUN_TURN_STEP = 0.6                 # rad: (v4) its view turns to face its run this much a tick at most
 RUN_BACK = math.radians(100.0)      # rad: he is this far off its view: its back is to him
 RUN_CROUCH_NEAR = 12.0              # u: crouch-walk when he is this near, unseen, and cover is thin
 RUN_THIN = 6                        # cover spots within RUN_DENSE_R under this: thin cover
@@ -425,11 +432,23 @@ def runner_act(bot, me, act, now=None, snap=None):
             st["nade_t"], st["toss"] = now, None
             bot.note("runner: a grenade between us")
         return
+    goal = getattr(bot, "goal", (None, None))
+    if (goal[0] == "retreat" and isinstance(goal[1], Vec) and (me.pos - goal[1]).flat() >= RUN_AT
+            and now - st["last_seen"] < RUN_SEEN_MOVE and math.hypot(act.forward, act.strafe) > 0.2):
+        # (v4) in his sight on the way: its back to him, the run straight ahead ("turning and sprinting as far away as
+        # possible"), not a retreat's walk backwards with its aim on him (a retreat in view fights: Bot.act). The view
+        # comes round RUN_TURN_STEP a tick, the walk kept where it goes (_turn)
+        want = act.yaw + math.atan2(act.strafe, act.forward)
+        step = (want - act.yaw + math.pi) % (2 * math.pi) - math.pi
+        step = max(-RUN_TURN_STEP, min(RUN_TURN_STEP, step))
+        mag = min(1.0, math.hypot(act.forward, act.strafe))
+        _turn(act, act.yaw + step)
+        if abs((want - act.yaw + math.pi) % (2 * math.pi) - math.pi) < 0.05:
+            act.forward, act.strafe = mag, 0.0              # (facing the run: full ahead, sprint can run)
     if he is not None:
         off = abs((math.atan2(he.y - me.pos.y, he.x - me.pos.x) - act.yaw + math.pi) % (2 * math.pi) - math.pi)
         if off > RUN_BACK:
             act.pitch = RUN_LOOK_DOWN                       # (its back to him: the head down)
-    goal = getattr(bot, "goal", (None, None))
     if goal[0] != "retreat" or not isinstance(goal[1], Vec):
         return
     if now - st["last_seen"] < RUN_SEEN_MOVE:

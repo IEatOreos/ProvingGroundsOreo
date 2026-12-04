@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Experimental runner, version 4: its back to him, running, 2026-12-04
+
+- The third hunted game (`logs/trace_reach_forge_halo_20261204-170214`): 15 deaths in 6 minutes, 3 to his sniper.
+  - Lives: 73 s, then 5-41 s.
+  - Version 3's fixes held: it moved 75-96% of each life (about half before), and its learning now records every death (14), life and escape (21, 12 lived).
+  - But in his sight it ran 1.4-1.9 u/s, under a person's 2.3, and was in his sight 25-87% of each life.
+- The cause: a retreat with a man in view keeps its aim on him (`Bot.act` fights on the way), so it walked backwards or sideways to its spot and never sprinted. The owner's guide: "turning and sprinting as far away as possible".
+- `brain/experimental_runner.py` `runner_act`: in his sight on the way to its spot, it turns its back and runs straight ahead.
+  - Its view comes round at most 0.6 rad a tick (`RUN_TURN_STEP`), the walk kept where it goes.
+  - Facing the run, it is full ahead, so its sprint can run.
+  - With its back to him, its head is down.
+- Reach's crouch now reaches the game (a69198f, the crouch session), so the runner's crouch on its spot and its crouch-walk are real from this match on.
+- Validation:
+  - `tools/test_experimental_runner.py` gains a test: walking back with its aim on him, it comes round within the cap each tick, always still walking away, and ends full ahead with its head down.
+  - `test_experimental_*` (75) pass. The full suite: 2261 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Reach bots crouch: decoded live, every tier, no flicker, 2026-12-04
 
 - The owner, hunting Experimental's runner: "the bot never once crouched" (bots crouch in Halo 4). Its brain pressed crouch on 75-90% of its rows, but no Reach bot's crouch ever reached the game. `native/reach.cpp` writes jump, fire and use itself, and `maps/_inputs/reach.json` had no "crouch" entry.

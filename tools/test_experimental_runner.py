@@ -174,6 +174,23 @@ class ActTests(Base):
         self.assertFalse(act.crouch)
         self.assertEqual(act.forward, 1.0)
 
+    def test_in_his_sight_it_turns_its_back_and_runs(self):
+        b, me, foe, snap = self.on_him()
+        b.goal = ("retreat", Vec(-10.0, 0.0, 0.0))
+        b._run["last_seen"] = 50.0
+        yaw, f, st = 0.0, -1.0, 0.0                                  # (a retreat in view: aim on him, walking back)
+        for i in range(8):
+            act = Action(yaw=yaw, forward=f, strafe=st)
+            R.runner_act(b, me, act, 50.1, snap)
+            world = act.yaw + math.atan2(act.strafe, act.forward)
+            self.assertAlmostEqual(math.cos(world), -1.0, places=6)  # (always walking west, away from him)
+            self.assertLessEqual(abs((act.yaw - yaw + math.pi) % (2 * math.pi) - math.pi), R.RUN_TURN_STEP + 1e-9)
+            yaw, f, st = act.yaw, act.forward, act.strafe
+        self.assertAlmostEqual(abs(yaw), math.pi, places=6)
+        self.assertAlmostEqual(f, 1.0, places=6)                    # (facing the run: full ahead)
+        self.assertEqual(st, 0.0)
+        self.assertEqual(act.pitch, R.RUN_LOOK_DOWN)                # (its back to him: head down)
+
     def test_abilities(self):
         b, me, foe, snap = self.on_him()
         b._run["last_seen"] = 50.0
