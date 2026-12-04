@@ -20,6 +20,7 @@ from . import nade
 from . import noble          # (custom, Nov 20) Noble, the testing bot: its tune, shot learning, winning spots
 from . import noble_habits   # (custom, Nov 22) Noble: pre-aim, each person's habits, dodges, team focus
 from . import experimental   # (custom, Dec 3) Experimental's own rules from its traced matches (fall memory)
+from . import experimental_runner   # (custom, Dec 4) Experimental as a runner, while its switch is on
 from . import banshee_miss   # (custom, Nov 26) DMR shots at a Banshee's pilot may go wide, by tier and its flips
 from . import goose_rules    # (custom, Nov 27) Mongooses only for the objective; the bail drives away first
 
@@ -3958,6 +3959,7 @@ class Bot:
         haz = s.kit.hazards(me0, snap) if me0 is not None and getattr(snap, "deployed", None) else ()
         haz = tuple(haz) + s.reroute_hazards(now)    # (custom, Nov 23: a runner's stalled spots gone round, reroute)
         haz = haz + experimental.fall_hazards(s, me0, now)   # (custom, Dec 3: Experimental, round where it fell to death)
+        experimental_runner.runner_tick(s, me0, now)        # (custom, Dec 4: the runner's learning)
         if haz:
             nav = (lambda nav0: lambda a, b, **kw: nav0(a, b, hazards=haz, **kw))(nav)
         lanes = s.danger_lanes(me0)
@@ -4037,6 +4039,7 @@ class Bot:
             # them a man the capped view had not reached yet passed the check, and the press went into the air
             s.melee_check(me, snap, act)
         s.percentage_sniper_shot(now, me, snap, act)
+        experimental_runner.runner_act(s, me, act)   # (custom, Dec 4: the runner never shoots)
         s.h4_pressed = bool(act.fire)   # (Halo 4 Demon's tap: a release between presses, fight)
         return act
 
@@ -6088,6 +6091,7 @@ class Bot:
         experimental.dot_hold(s, now, me, snap, scores, seen, DEMON_FULL, PEEK_WAIT_SCORE, DEMON_STAND_R,   # (custom, Dec 3)
                               TEAM_TARGETS.get(((s.map or {}).get("name"), me.team)))
         experimental.one_shot_out(s, now, me, snap, scores, seen, odds_model.ONE_SHOT, s.melee_r(), ODDS_BREAK_SCORE)
+        experimental_runner.runner_scores(s, now, me, snap, scores, seen)   # (custom, Dec 4: the runner's goal)
         s.flag_fight_scores(now, me, snap, scores)      # (custom, Nov 17: Reach carrier dying anyway: drop it and fight)
         s.power_commit(now, me, snap, scores, hit_recent)   # (custom, Nov 18: a power weapon run is finished)
         # what the bot weighed and why (tools/observer.py): the scores and the facts behind them

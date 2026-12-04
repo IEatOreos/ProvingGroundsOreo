@@ -16,6 +16,7 @@ import json
 import math
 import os
 
+from . import experimental_runner   # (custom, Dec 4: the runner's ability)
 from . import profiles
 from .core import Vec, angles_to, dist, eye, wrap
 
@@ -528,6 +529,9 @@ class Kit:
         if s.energy is not None and not s.energy.ready():
             return None
         x = s.situation(bot, now, me, snap)
+        run = experimental_runner.runner_ability(bot, k, me, x)   # (custom, Dec 4: the runner's own uses)
+        if run is not None:
+            return run or None
         lvl = s.lvl
         cover = None
         low = k == "jetpack" and s.energy is not None and s.energy.level < JET_FULL   # only an emergency flies (JET_FULL)

@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Experimental: a runner to hunt (and a checkpoint of Experimental), 2026-12-04
+
+- The owner: "Can we make it possible to save what we have, and test something new? Take all of expirmentals code right now and store it safely. I want the bot to only retreat. I want it to learn how to run away, And I will hunt it the entire time in game."
+- His answers:
+  - it never shoots;
+  - it is a switch on Experimental;
+  - it learns to live as long as possible.
+- The checkpoint:
+  - local git tag `experimental-checkpoint-2026-12-04` on 557d797 (Experimental changes 1-11; not pushed);
+  - `user/experimental_checkpoint_20261204/`: the falls file, a copy of `brain/experimental.py`, the commit list and a README.
+- New `brain/experimental_runner.py`. It is on while `user/experimental_runner.on` exists, read at each match's start; for Experimental only, on foot. Off, Experimental plays as before.
+  - **Never shoots:** never a shot, a grenade or a melee (`runner_act`, at the end of `Bot.think`). Its aim still follows the man in view.
+  - **Every goal is a hiding place:** `runner_scores`, after `one_shot_out` in `Bot.decide`, replaces every score.
+    - With a man known in its last 8 s, the best of the layout's painted cover spots within 22 u that no man known has a line to and that is 6 u or more from him.
+    - A spot is scored by how far it is from him, how far to walk, whether the walk goes away from him, and what it learned there.
+    - Else `Bot.break_point`'s spot, else straight away. It picks again every 0.6 s while seen (2.5 s otherwise) or when its spot is seen.
+    - On its spot it crouches, off the motion tracker.
+  - **Its armor ability:** `runner_ability`, first in `EquipmentKit.plan`. Sprint on the way to a spot, active camo with a man known within 20 u, a hologram at the man who sees it; armor lock and the rest as usual.
+  - **Learning:** per layout in `user/experimental_runner.json` (only while `SAVE`).
+    - Each 2 u square's seconds alive and deaths: its danger, deaths a minute with a prior.
+    - Each escape: spotted after 2 s unseen, the spot it fled to, and whether it was alive 8 s later.
+    - Each life's length, as the measure.
+    - A spot's escapes and danger move its score; a little noise keeps it trying others.
+- Checked on Asylum's terrain, at 12 moments of the last Experimental vs Noble game with Noble as the hunter: a cover spot each time, out of his line, farther from him than it stood. A pick costs about 5.5 ms.
+- `brain/bot.py`: four lines (the import, the tick in `think`, the never-shoot line, the goal in `decide`). `brain/equipment.py`: four.
+- Validation:
+  - New `tools/test_experimental_runner.py` (11 tests): behind cover in his view, with fight scores gone; off, and for Noble, it fights; no spot he sees or by him; never a shot, grenade or melee; crouched on its spot; its abilities; a square's seconds, a death and a life; an escape; written only while `SAVE`; the hooks.
+  - The full suite: 2242 tests, the same 3 failures as before, none in these rules.
+- Untested in game. To turn it on: create `user/experimental_runner.on`; delete it to turn it off. Each takes effect at the next match.
+
 ### Experimental change 11: a true opener, 2026-12-03
 
 - From the owner's three "matchmaking" 4v4s on Asylum: mixed difficulties, J1BR an Experimental, XxFatalWafflexX a Demon (`logs/trace_reach_forge_halo_20261203-224023`, `-224746`, `-230029`). The owner: "Waffle is still doing better".
