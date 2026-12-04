@@ -337,8 +337,10 @@ def squad_tier(prof):
 def roll_squad_style(prof, clan, rng=random):
     """prof with its play layer: a clan member Packhunter, else PACK_SHARE Packhunter, the rest KD Warrior; other
     difficulties none (prof as it was). (Dec 3, the owner: "turn off Packhunter for expirimental. I forgot its trying
-    to follow me around") Experimental none either: the team's slots, as a Packhunter with nobody to follow plays."""
-    if not squad_tier(prof) or fixed_experimental(prof):
+    to follow me around"; later, after a 4v4 its bots lost holding spots alone while Noble's Packhunters came in pairs:
+    "add pack hunter back into experimental") Experimental rolls as Noble does; its Packhunters follow bots only, never
+    a person (director.pack_groups)."""
+    if not squad_tier(prof):
         return prof
     style = PACKHUNTER if clan or rng.random() < PACK_SHARE else KD_WARRIOR
     return replace(prof, squad_style=style)

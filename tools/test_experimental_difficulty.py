@@ -41,15 +41,29 @@ class ProfileTests(unittest.TestCase):
 
 
 class SquadStyleTests(unittest.TestCase):
-    def test_no_packhunter(self):
-        # (Dec 3, owner: "turn off Packhunter for expirimental. I forgot its trying to follow me around")
+    def test_rolls_as_noble(self):
+        # (Dec 3, owner: Packhunter was off for Experimental ("I forgot its trying to follow me around"); after a 4v4 its
+        # bots lost holding spots alone: "add pack hunter back into experimental")
         rng = random.Random(4)
-        for clan in ("", "NBL"):
-            for _ in range(50):
-                p = profiles.roll_squad_style(make_profile("experimental", "rusher", rng), clan, rng)
-                self.assertIsNone(p.squad_style)
-        got = {profiles.roll_squad_style(make_profile("noble", "rusher", rng), "", rng).squad_style for _ in range(50)}
-        self.assertEqual(got, {profiles.PACKHUNTER, profiles.KD_WARRIOR})      # Noble keeps its roll
+        for tier in ("experimental", "noble"):
+            got = {profiles.roll_squad_style(make_profile(tier, "rusher", rng), "", rng).squad_style for _ in range(60)}
+            self.assertEqual(got, {profiles.PACKHUNTER, profiles.KD_WARRIOR}, tier)
+
+    def test_its_packhunters_follow_bots_never_people(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        from test_squad_styles import director, prof
+        from brain.core import Vec
+        exp, noble = prof("experimental", profiles.PACKHUNTER), prof("noble", profiles.PACKHUNTER)
+        d, snap = director([(1, exp, Vec(0, 0, 0))], people=[(51, "Owner", Vec(2, 0, 0))], pack_leader="owner")
+        d.pack_groups(10.0, snap, list(d.bots.values()))
+        self.assertEqual(d.packs, {})                                  # (the owner beside it: no leader)
+        d, snap = director([(1, exp, Vec(0, 0, 0)), (2, prof("experimental"), Vec(8, 0, 0))],
+                           people=[(51, "Owner", Vec(2, 0, 0))], pack_leader="owner")
+        d.pack_groups(10.0, snap, list(d.bots.values()))
+        self.assertEqual(d.packs, {1: 2})                              # (a bot teammate, though he is nearer)
+        d, snap = director([(1, noble, Vec(0, 0, 0))], people=[(51, "Owner", Vec(2, 0, 0))], pack_leader="owner")
+        d.pack_groups(10.0, snap, list(d.bots.values()))
+        self.assertEqual(d.packs, {1: 51})                             # (Noble still runs with him)
 
 
 class NativeTests(unittest.TestCase):

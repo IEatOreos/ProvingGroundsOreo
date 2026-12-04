@@ -1209,11 +1209,13 @@ class Director:
                     and b.id not in snap.vips and b.order.role not in ("drive", "ride", "board"))
 
         pack = sorted((b for b in free if able(b)), key=lambda b: b.id)
+        # (custom, Dec 3, the owner: Packhunter back for Experimental, not following him) an Experimental's leaders: bots
+        leaders = lambda b: tops if profiles.fixed_experimental(b.p) else people + tops   # noqa: E731
         old, packs, count = getattr(s, "packs", {}) or {}, {}, {}
         leads = set()
         for b in pack:                                  # last pass's groups first, while both live and stay close
             lid = old.get(b.id)
-            if (lid is not None and lid in people + tops and lid not in packs and b.id not in leads
+            if (lid is not None and lid in leaders(b) and lid not in packs and b.id not in leads
                     and count.get(lid, 0) < PACK_FOLLOW and dist(mine[b.id].pos, mine[lid].pos) < SQUAD_KEEP_R):
                 packs[b.id] = lid
                 count[lid] = count.get(lid, 0) + 1
@@ -1223,7 +1225,7 @@ class Director:
             if b.id in packs or b.id in leads:
                 continue
             here = mine[b.id].pos
-            near = [(dist(here, mine[l].pos), l) for l in people + tops if l != b.id and l not in packs
+            near = [(dist(here, mine[l].pos), l) for l in leaders(b) if l != b.id and l not in packs
                     and count.get(l, 0) < PACK_FOLLOW and dist(here, mine[l].pos) < PACK_R]
             if not near:
                 if b in spawned:

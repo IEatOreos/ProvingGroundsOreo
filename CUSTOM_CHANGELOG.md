@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Experimental change 10: Packhunter back, following bots only, 2026-12-03
+
+- From the owner's 4v4 after change 9 on Asylum (`logs/trace_reach_forge_halo_20261203-221108`). He was on Experimental's team, 0-0. Noble won 50-45: K/D 1.11 to Experimental's 0.90.
+- What went right:
+  - Dot holds with a teammate fighting within 20 u fell to 6% of its holds (14% before change 9).
+  - Trades held at 28.3 a thousand thinks; one-shot callouts 34.0 (Noble 14.2). Deaths traded within 4 s 10% (5% the game before).
+  - Part switches 26 a fighting minute (Noble 43). With two or more men seeing it, it died 27% of the time (Noble 42%). No falls.
+- What went wrong:
+  - Its thinks: holding a spot alone 22% (Noble 0%), a dot hold 11% (4%), fighting 10% (21%), moving with its pack ("objective") 11% (25%). Third party 48 a thousand thinks (141).
+  - Noble's Packhunters came in pairs: 64% of Experimental's deaths were outnumbered, and 48% to a man it never saw.
+  - Its shield went with a man still on it every time: it lived 6 of 32 one-shot moments (Noble 28 of 47), dying a median 0.57 s after.
+  - 18.7 rounds a kill (Noble 16.4; 14.0 the game it won 50-37).
+- The cause: Packhunter was off for Experimental since earlier today, at the owner's word (it followed him). The owner: "Maybe keep this as a kd warrior trait, but for now add pack hunter back into experimental".
+- `brain/profiles.py` `roll_squad_style`: Experimental rolls as Noble does (Packhunter, else KD Warrior).
+- `brain/director.py` `pack_groups`: an Experimental Packhunter's leaders are the team's bots of its calibre, never a person. Noble's still run with him.
+- Validation:
+  - `tools/test_experimental_difficulty.py`: the no-Packhunter test is replaced by two (Experimental rolls both as Noble does; its Packhunter takes no person as leader, takes a bot teammate though the person is nearer, and Noble still takes him).
+  - `test_experimental_difficulty` (7) and `test_squad_styles` (17) pass.
+  - The full suite: 2229 tests, the same 3 failures as before.
+- Untested in game.
+
 ### Experimental change 9: no dot hold while a teammate fights; no fall with a man on it, 2026-12-03
 
 - From the owner's two 4v4s after change 8 on Asylum. In the first (`logs/trace_reach_forge_halo_20261203-214145`) he was on Experimental's team with no kill. In the second (`-215039`) he played in place of one of its bots.
