@@ -60,7 +60,7 @@ class GoalTests(Base):
     def test_in_his_view_it_breaks_his_line(self):
         b, me, foe, snap = self.on_him()
         chose = decide(b, me, snap, 50.0)
-        self.assertEqual(chose, ("retreat", Vec(*HIDDEN)), b.last_scores)
+        self.assertEqual(chose, (R.GOAL, Vec(*HIDDEN)), b.last_scores)
         self.assertEqual(b.last_scores, {chose: R.RUN_SCORE})
         self.assertEqual(b._run["mode"], "break")
 
@@ -76,7 +76,7 @@ class GoalTests(Base):
     def test_no_spot_he_sees_or_by_him(self):
         b, me, foe, snap = self.on_him(spots=(OPEN, NEAR_HIM))
         chose = decide(b, me, snap, 50.0)
-        self.assertEqual(chose[0], "retreat")
+        self.assertEqual(chose[0], R.GOAL)
         self.assertNotIn(chose[1], (Vec(*OPEN), Vec(*NEAR_HIM)))
 
     def test_his_dot_pushes_it_moves_on_far(self):
@@ -86,7 +86,7 @@ class GoalTests(Base):
         b.per.beliefs[1] = Belief(Vec(11, 0, 0), Vec(-2, 0, 0), 51.0, False, "radar")   # (3 u nearer in 1 s)
         chose = decide(b, me, snap, 51.0)
         self.assertEqual(b._run["mode"], "relocate")
-        self.assertEqual(chose, ("retreat", Vec(*FAR_HIDDEN)))
+        self.assertEqual(chose, (R.GOAL, Vec(*FAR_HIDDEN)))
 
     def test_his_dot_holds_it_stays(self):
         b, me, foe, snap = self.on_him(seen=False, spots=(HIDDEN, FAR_HIDDEN))
@@ -113,7 +113,7 @@ class GoalTests(Base):
 class ActTests(Base):
     def test_never_a_shot_or_melee(self):
         b, me, foe, snap = self.on_him()
-        b.goal = ("retreat", Vec(1.0, 0.0, 0.0))
+        b.goal = (R.GOAL, Vec(1.0, 0.0, 0.0))
         act = Action(fire=True, grenade=True, melee=True, zoom=1)
         R.runner_act(b, me, act, 50.0, snap)
         self.assertFalse(act.fire or act.grenade or act.melee)
@@ -141,7 +141,7 @@ class ActTests(Base):
 
     def test_head_down_with_its_back_to_him(self):
         b, me, foe, snap = self.on_him()
-        b.goal = ("retreat", Vec(-10.0, 0.0, 0.0))
+        b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
         act = Action(yaw=math.pi, pitch=0.0)                        # (running west, he is east)
         R.runner_act(b, me, act, 50.0, snap)
         self.assertEqual(act.pitch, R.RUN_LOOK_DOWN)
@@ -151,11 +151,11 @@ class ActTests(Base):
 
     def test_crouched_on_its_spot_and_not_on_the_run(self):
         b, me, foe, snap = self.on_him()
-        b.goal = ("retreat", me.pos)
+        b.goal = (R.GOAL, me.pos)
         act = Action(forward=1.0)
         R.runner_act(b, me, act, 50.0, snap)
         self.assertTrue(act.crouch)
-        b.goal = ("retreat", Vec(-10.0, 0.0, 0.0))
+        b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
         b._run["last_seen"] = 50.0
         act = Action(forward=1.0, crouch=True)
         R.runner_act(b, me, act, 50.0, snap)
@@ -167,7 +167,7 @@ class ActTests(Base):
 
     def test_in_his_sight_it_never_slows_or_crouches(self):
         b, me, foe, snap = self.on_him()
-        b.goal = ("retreat", me.pos)
+        b.goal = (R.GOAL, me.pos)
         b._run["last_seen"] = 50.0
         act = Action(forward=1.0)
         R.runner_act(b, me, act, 50.2, snap)
@@ -176,7 +176,7 @@ class ActTests(Base):
 
     def test_in_his_sight_it_turns_its_back_and_runs(self):
         b, me, foe, snap = self.on_him()
-        b.goal = ("retreat", Vec(-10.0, 0.0, 0.0))
+        b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
         b._run["last_seen"] = 50.0
         yaw, f, st = 0.0, -1.0, 0.0                                  # (a retreat in view: aim on him, walking back)
         for i in range(8):
@@ -195,13 +195,13 @@ class ActTests(Base):
         b, me, foe, snap = self.on_him()
         b._run["last_seen"] = 50.0
         b._run["t"] = 50.2
-        b.goal = ("retreat", Vec(1.0, 0.0, 0.0))
+        b.goal = (R.GOAL, Vec(1.0, 0.0, 0.0))
         self.assertEqual(R.runner_ability(b, "sprint", me, {"seen": [foe]})[0], "sprint")
         self.assertEqual(R.runner_ability(b, "evade", me, {"seen": [foe]})[1:3], ("dash", Vec(1.0, 0.0, 0.0)))
         self.assertEqual(R.runner_ability(b, "hologram", me, {"seen": [foe]})[2], foe.pos)
         self.assertIs(R.runner_ability(b, "armor_lock", me, {"seen": [foe]}), False)
         self.assertEqual(R.runner_ability(b, "armor_lock", me, {"nade": Vec(4.5, 0, 0)})[0], "armor_lock")
-        b.goal = ("retreat", me.pos)
+        b.goal = (R.GOAL, me.pos)
         self.assertIs(R.runner_ability(b, "sprint", me, {}), False)               # (on its spot: still)
         b._run["t"] = 52.0                                                          # (his line broken 2 s ago)
         self.assertEqual(R.runner_ability(b, "active_camo", me, {"push_at": Vec(10, 0, 0), "seen": []})[0],
@@ -263,6 +263,37 @@ class LearnTests(Base):
         self.assertTrue((Path(R.STORE_DIR) / R.RUNNER_FILE).exists())
 
 
+class ShadowTests(Base):
+    """(v5) Fighting Experimental scores survive in the shadow: in its think flags, never acted on."""
+
+    def test_one_shot_against_a_full_man_it_would_survive(self):
+        R.RUNNER = False
+        b, me, foe, snap = self.on_him(shield=0.0)
+        chose = decide(b, me, snap, 50.0)
+        f = b.last_flags
+        self.assertNotEqual(chose[0], R.GOAL)                        # (observed only: it does as its rules say)
+        self.assertEqual((f["sv_mine"], f["sv_his"]), (0.0, 1.0))
+        self.assertGreaterEqual(f["survive"], 4.0)                   # (2 + 1 + 1 one shot)
+        self.assertIn("sv_top", f)
+
+    def test_full_against_a_hurt_man_it_would_not(self):
+        R.RUNNER = False
+        b, me, foe, snap = self.on_him(shield=1.0)
+        foe.shield = 0.2
+        decide(b, me, snap, 50.0)
+        self.assertLess(b.last_flags["survive"], 1.0)
+        self.assertFalse(b.last_flags["sv_top"])
+
+    def test_not_for_the_runner_or_noble(self):
+        b, me, foe, snap = self.on_him()                             # (the switch on: it runs, no shadow)
+        decide(b, me, snap, 50.0)
+        self.assertNotIn("survive", b.last_flags)
+        R.RUNNER = False
+        b, me, foe, snap = self.on_him(tier="noble")
+        decide(b, me, snap, 50.0)
+        self.assertNotIn("survive", b.last_flags)
+
+
 class HookTests(unittest.TestCase):
     def test_hooks(self):
         bot = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
@@ -271,6 +302,10 @@ class HookTests(unittest.TestCase):
         self.assertIn("experimental_runner.runner_act(s, me, act, now, snap)", bot)
         self.assertLess(bot.index("experimental.one_shot_out("), bot.index("experimental_runner.runner_scores("))
         self.assertIn("run = experimental_runner.runner_ability(bot, k, me, x)", eq)
+        self.assertIn("experimental_runner.shadow_survive(s, now, me, snap, scores, seen)", bot)
+        self.assertLess(bot.index("        s.last_flags = dict("), bot.index("experimental_runner.shadow_survive("))
+        self.assertIn('elif kind in ("retreat", "survive"):', bot)
+        self.assertIn('pre = kind not in ("retreat", "survive") and s.prenade(', bot)
         live = (ROOT / "tools" / "live_bots.py").read_text(encoding="utf-8")
         self.assertIn("experimental_runner.RUNNER = experimental_runner.switch_on()", live)
 

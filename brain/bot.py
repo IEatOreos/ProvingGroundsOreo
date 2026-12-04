@@ -4642,7 +4642,7 @@ class Bot:
                     post, point = point, s.post_loiter(now, me, point)
                 else:
                     post, point = point, s.loiter(now, me, point, wander, brisk=easy and not small)
-            elif kind == "retreat":
+            elif kind in ("retreat", "survive"):   # (custom, Dec 4: and the runner's survive, experimental_runner)
                 # recharging in cover: watch out of it, not the wall it hides behind
                 post = point
             s.move_to(me, point, act, nav)
@@ -4703,7 +4703,7 @@ class Bot:
             shoot = gate is None and s.walk_target(now, me, act) is not None
             if not shoot:
                 act.yaw, act.pitch = s.aim.step(now, dt, me, None, look, Vec(), False)
-            pre = kind != "retreat" and s.prenade(now, dt, me, snap, act)   # (custom, Nov 13: Legendary, Blind,
+            pre = kind not in ("retreat", "survive") and s.prenade(now, dt, me, snap, act)   # (custom, Nov 13: Legendary, Blind,
                                                                              # Demon; its view and feet while on)
             arr = getattr(s, "arrive", None)       # Heroic and up: a grenade onto a landing he is 0.8-2.5 s from (a lift
             if (arr is not None and s.att and s.att[1] == "landing" and s.p.tier in ("strong", "top", "demon")   # exit: INTER-LIFT-02)
@@ -6110,6 +6110,7 @@ class Bot:
         s.last_scores = scores
         s.last_flags = dict(post=round(post, 2), seen=len(seen), friends=friends, avoid=avoid, cracked=cracked,
                             recharge=now < getattr(s, "recharge_until", 0.0), hit=hit_recent)
+        experimental_runner.shadow_survive(s, now, me, snap, scores, seen)   # (custom, Dec 4: survive, observed only)
         if not scores:
             if s.order.role not in ("ride", "board", "drive"):
                 return ("roam", None)

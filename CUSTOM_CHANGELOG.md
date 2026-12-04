@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Survive: a goal of its own (the runner's), and observed for fighting Experimental, 2026-12-04
+
+- The owner: "Not a new ability But like a new way to observe them so we can tie this to when they should chose this over retreating or fighting". He chose "runner only" (fighting bots score it but do not act on it yet).
+- `brain/experimental_runner.py` (version 5):
+  - The runner's goal is `("survive", spot)` (`GOAL`), not "retreat". In `Bot.act` a retreat with a man in view fights on the way (aim on him, rounds on the way, the juke); version 4 had to undo that after the fact.
+  - `Bot.act` walks a survive goal as any errand: no aim on the man, no pre-nade, and on its spot it watches out of its cover as a retreat does. Its own hands are still `runner_act`'s.
+- **Survive in the shadow:** `shadow_survive` runs for fighting Experimental (runner switch off), on foot, with a man on it.
+  - It writes what survive would score beside fight and retreat into its think's flags: `survive`, `sv_mine`, `sv_his`, `sv_odds`, `sv_top` (it would win). The trace's think rows carry them and `tools/observer.py` prints them. Nothing acts on them.
+  - Version 0 of the score: 2 x its shield gone + his shield left + 1 when it is one shot against a man with a shield + 0.8 under the odds break-off line. It is to be weighed against what came next in live traces.
+- `brain/bot.py`: three lines.
+  - A survive goal shares the retreat's watch out of its cover.
+  - It is left out of the pre-nade.
+  - `shadow_survive` runs after `last_flags`.
+- Validation:
+  - `tools/test_experimental_runner.py` (24 tests): the runner's tests now on survive. `ShadowTests` (3): one shot against a full man it scores 4 or more and still fights; full against a hurt man under 1; none for the runner or Noble. The hooks.
+  - `test_experimental_*` (78) pass. The full suite: 2264 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Experimental runner, version 4: its back to him, running, 2026-12-04
 
 - The third hunted game (`logs/trace_reach_forge_halo_20261204-170214`): 15 deaths in 6 minutes, 3 to his sniper.

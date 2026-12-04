@@ -48,6 +48,12 @@ s; it moved 75-96% of each life, up from about half): in his sight it ran 1.4-1.
 with a man in view keeps its aim on him (Bot.act: it fights on the way), so it walked backwards or sideways and never
 sprinted. In his sight, on the way to its spot, it turns its back and runs straight ahead (runner_act, RUN_TURN_STEP a
 tick), its head down.
+
+Version 5 (the owner: "Not a new ability But like a new way to observe them so we can tie this to when they should
+chose this over retreating or fighting"; "runner only"): its goal is "survive" (GOAL), not "retreat", which in Bot.act
+fights on the way. Bot.act walks a survive goal as it does any errand, no aim on the man and no pre-nade, and on its
+spot watches out of its cover as a retreat does. Fighting Experimental (the switch off) scores survive in the shadow
+(shadow_survive): written to its think rows' flags, shown by tools/observer.py, acted on by nothing yet.
 """
 import json
 import math
@@ -67,6 +73,8 @@ def switch_on():
     """Is the owner's switch (user/experimental_runner.on) there? tools/live_bots.py sets RUNNER from it."""
     return os.path.exists(os.path.join(STORE_DIR, SWITCH_FILE))
 
+GOAL = "survive"                    # (v5) its goal: get away and live, no shot on the way (the owner: "a new way to observe
+                                    # them"); fight, retreat and item go on as before
 RUN_SCORE = 9.0                     # over every other goal
 RUN_MEMORY = 8.0                    # s: a man known this lately is run from
 RUN_HIT_S = 1.5                     # s: his round this lately: spotted
@@ -388,7 +396,7 @@ def runner_scores(bot, now, me, snap, scores, seen):
     if spotted:
         st["last_seen"] = now
     scores.clear()
-    scores[("retreat", spot)] = RUN_SCORE
+    scores[(GOAL, spot)] = RUN_SCORE
     return True
 
 
@@ -433,7 +441,7 @@ def runner_act(bot, me, act, now=None, snap=None):
             bot.note("runner: a grenade between us")
         return
     goal = getattr(bot, "goal", (None, None))
-    if (goal[0] == "retreat" and isinstance(goal[1], Vec) and (me.pos - goal[1]).flat() >= RUN_AT
+    if (goal[0] == GOAL and isinstance(goal[1], Vec) and (me.pos - goal[1]).flat() >= RUN_AT
             and now - st["last_seen"] < RUN_SEEN_MOVE and math.hypot(act.forward, act.strafe) > 0.2):
         # (v4) in his sight on the way: its back to him, the run straight ahead ("turning and sprinting as far away as
         # possible"), not a retreat's walk backwards with its aim on him (a retreat in view fights: Bot.act). The view
@@ -449,7 +457,7 @@ def runner_act(bot, me, act, now=None, snap=None):
         off = abs((math.atan2(he.y - me.pos.y, he.x - me.pos.x) - act.yaw + math.pi) % (2 * math.pi) - math.pi)
         if off > RUN_BACK:
             act.pitch = RUN_LOOK_DOWN                       # (its back to him: the head down)
-    if goal[0] != "retreat" or not isinstance(goal[1], Vec):
+    if goal[0] != GOAL or not isinstance(goal[1], Vec):
         return
     if now - st["last_seen"] < RUN_SEEN_MOVE:
         act.crouch = False                                  # (in his sight: run, never stop or crawl)
@@ -484,7 +492,7 @@ def runner_ability(bot, k, me, x):
     st = bot.__dict__.get("_run") or {}
     now = st.get("t") or 0.0
     goal, arg = bot.goal
-    to = arg if goal == "retreat" and isinstance(arg, Vec) else None
+    to = arg if goal == GOAL and isinstance(arg, Vec) else None
     at_spot = to is not None and (me.pos - to).flat() < RUN_AT
     seen = x.get("seen") or []
     spotted = bool(seen) or now - st.get("last_seen", -99.0) < RUN_HIT_S
@@ -508,3 +516,34 @@ def runner_ability(bot, k, me, x):
         return (k, "self", None, 1.5, "runner: lock, a grenade") if nade is not None and (nade - me.pos).flat() < 2.5 \
             else False
     return None
+
+
+# --- (v5) survive in the shadow --------------------------------------------------------------------------------------
+SV_ONE_SHOT = 0.05                  # odds.ONE_SHOT
+
+
+def shadow_survive(bot, now, me, snap, scores, seen):
+    """(v5, the owner: survive as a way to observe them, "so we can tie this to when they should chose this over
+    retreating or fighting") Fighting Experimental (its runner switch off), on foot, a man on it (in view, or his round in
+    the last RUN_HIT_S): what survive would score beside fight and retreat, written to its think's flags (the trace's
+    think rows; tools/observer.py prints them) and nothing else: it still does as its rules say. Version 0, to be
+    weighed against what came next in his traces (died, killed, lived):
+    2 x its shield gone + his shield left + 1 one shot against a man with a shield + 0.8 under the odds break-off line.
+    Flags: survive (the score), sv_mine / sv_his (the shields), sv_odds (Bot.last_odds), sv_top (it would win)."""
+    if RUNNER or not profiles.fixed_experimental(bot.p) or me.vehicle not in (None, -1):
+        return None
+    hit = getattr(bot.per, "attacker_id", None)
+    hit_on = hit is not None and now - getattr(bot.per, "attacker_t", -9.0) < RUN_HIT_S
+    men = [snap.player(k) for k in seen if isinstance(k, int)] or ([snap.player(hit)] if hit_on else [])
+    men = [e for e in men if e is not None and e.alive]
+    if not men:
+        return None
+    him = min(men, key=lambda e: (e.pos - me.pos).flat())
+    mine, his = max(0.0, min(1.0, me.shield)), max(0.0, min(1.0, him.shield))
+    o = getattr(bot, "last_odds", None)
+    v = 2.0 * (1.0 - mine) + his + (1.0 if mine <= SV_ONE_SHOT and his > SV_ONE_SHOT else 0.0)         + (0.8 if o is not None and o < 0.6 else 0.0)
+    top = v > max(scores.values(), default=0.0)
+    flags = getattr(bot, "last_flags", None)
+    if isinstance(flags, dict):
+        flags.update(survive=round(v, 2), sv_mine=round(mine, 2), sv_his=round(his, 2), sv_odds=o, sv_top=top)
+    return v
