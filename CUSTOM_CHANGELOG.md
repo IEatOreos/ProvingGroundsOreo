@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Experimental change 8: team play reads a Noble as before change 2, 2026-12-03
+
+- From the owner's 4v4 Experimental vs Noble on Asylum (`logs/trace_reach_forge_halo_20261203-212359`). He was on Noble's team, 1 kill.
+  - The scoreboard read Experimental 38-36, but Noble had 8 suicides: falls, 7 off the south edge, as its Packhunters followed him. Those are left out.
+  - The kills: Noble 43, Experimental 38. No Experimental fell (change 1).
+- How Experimental lost the fights, against Noble's numbers:
+  - outnumbered in 75% of its deaths (Noble 57%), killed by a man it never saw in 55% (24%);
+  - traded by a teammate within 4 s in 14% (21%);
+  - fighting in 10% of its thinks (18%).
+- The cause, change 2. `Bot.team_play` (instant trades, third party, one-shot callouts) goes only when it would kill him first (`Bot.trades`: the odds' kill times x `TRADE_MARGIN`). With a Noble read at its own pace, that seldom holds. Per thousand thinks: trades 9.8 (Noble 58.6), third party 53.5 (81.9), callouts 7.5 (18.7).
+- `brain/experimental.py` `team_reading`: while `team_play` runs, Experimental's `enemy_acc` is `odds.acc_of`'s, as before change 2. Its own fights, break-offs and chases keep change 2.
+- `brain/bot.py`: the two `team_play` calls in `demon_odds_rules` run inside it.
+- Validation:
+  - New `tools/test_experimental_team.py` (4 tests): an Experimental whose mate a full Noble just killed pushes the trade (`TRADE_SCORE`) with the team reading and not at its own pace; the reading holds only inside; both calls.
+  - `test_experimental_*` (47), `test_demon_*` (254), `test_noble_*` (118), `test_reach_team_demon` (17) and `test_mythic_*` (7) pass.
+  - The full suite: 2224 tests, the same 3 failures as before, none in these rules.
+- Untested in game. Not a clean comparison: his Nobles followed him.
+
 ### Experimental change 7: head first, the gun's line by exact shapes, a near dot straight on, 2026-12-03
 
 - From the owner's 1v1 against Experimental on Asylum (`logs/trace_reach_forge_halo_20261203-205234`, his 11-6). The owner: "see what is causing the bot to miss even when im standing still ... I could beat it in half or more of straight up gunfights ... When I chased it while it was regenerating It wasnt looking in my direction even though we had just fought and I was on radar".

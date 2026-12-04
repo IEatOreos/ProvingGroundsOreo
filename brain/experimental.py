@@ -80,7 +80,16 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    read blocked on the grid where its sight read clear (Terrain EXACT_MODES now has the gun's own line, every bot).
    head_first: the head whenever its line to it is clear (a part gone dry keeps its flip). close_dot_look: a dot
    within NEAR_DOT_R out of sight is watched straight on, not round its corner.
+
+8. Team play as before (Dec 3, from his 4v4 Experimental vs Noble on Asylum, logs/trace_reach_forge_halo_20261203-212359,
+   him on Noble's team: its kills 43-38 with Noble's 8 falls following him left out). Experimental died outnumbered in
+   75% of its deaths (Noble 57%), traded by a teammate within 4 s in 14% (21%), fought 10% of its thinks (18%). Its
+   team play (Bot.team_play: instant trades, third party, one-shot callouts) goes only when it would kill him first
+   (Bot.trades: the odds' kill times x TRADE_MARGIN), and with an equal at its own pace (2.) that seldom holds: trades
+   9.8 a thousand thinks (Noble 58.6), third party 53.5 (81.9), callouts 7.5 (18.7). Inside team_play (team_reading)
+   it reads every man as before 2. (odds.acc_of); its own fights, break-offs and chases keep 2.
 """
+import contextlib
 import json
 import os
 from collections import deque
@@ -267,8 +276,8 @@ def enemy_acc(bot, prof, acc, game):
     """2. Experimental in Reach: an enemy bot of its own calibre (prof's difficulty in odds.OWN_ACC: Demon, Mythic, Noble,
     Experimental) at the pace that bot reads itself at, not REACH_ACC's share; acc (odds.acc_of's) for every other man,
     bot and game, and for every other bot."""
-    if prof is None or game != "reach" or not profiles.fixed_experimental(bot.p):
-        return acc
+    if prof is None or game != "reach" or not profiles.fixed_experimental(bot.p) or bot.__dict__.get("_exp_team"):
+        return acc                              # (8.: team play reads him as before)
     return odds.OWN_ACC.get(getattr(prof, "label", None) or getattr(prof, "tier", None), acc)
 
 
@@ -400,3 +409,14 @@ def close_dot_look(bot, me, how, d, guess):
     if not profiles.fixed_experimental(bot.p) or guess is None or how == "open" or d >= NEAR_DOT_R:
         return None
     return Vec(guess.x, guess.y, guess.z + NEAR_DOT_H)
+
+
+@contextlib.contextmanager
+def team_reading(bot):
+    """8. While Bot.team_play runs: enemy_acc as before 2. (odds.acc_of) for Experimental; nothing for other bots."""
+    was = bot.__dict__.get("_exp_team", False)
+    bot._exp_team = True
+    try:
+        yield
+    finally:
+        bot._exp_team = was

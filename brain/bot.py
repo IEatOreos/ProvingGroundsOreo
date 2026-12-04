@@ -12258,7 +12258,8 @@ class Bot:
         if noble.skips(s.p, "odds", getattr(s, "game", None)):
             # (custom, Nov 20, the owner's Forge World report: "they should be killing me quicker") Noble with the odds
             # tuned off (brain/noble.py) breaks off nothing by them and drops no hunt: the team's trades and callouts only
-            s.team_play(now, me, snap, scores, seen)
+            with experimental.team_reading(s):          # (custom, Dec 3: Experimental, the old pace for team play)
+                s.team_play(now, me, snap, scores, seen)
             return
         o, th = s.fight_odds(now, me, snap, seen)
         s.last_odds = round(o, 2)
@@ -12322,7 +12323,8 @@ class Bot:
                 if odds_model.simulate(th2) < ODDS_BREAK and not (slayer and s.trades(th2)) and not ffa:
                     del scores[key]
                     s.note("a hunt into a group: dropped")
-        s.team_play(now, me, snap, scores, seen)          # (custom, Nov 8: trades, callouts, third party)
+        with experimental.team_reading(s):              # (custom, Dec 3: Experimental, the old pace for team play)
+            s.team_play(now, me, snap, scores, seen)      # (custom, Nov 8: trades, callouts, third party)
         if s.h4_demon():
             s.power_grab(now, me, snap, scores, seen)     # (custom, Nov 9: a power gun lying close first; Halo 4's)
 
