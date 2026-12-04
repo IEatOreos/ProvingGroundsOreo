@@ -88,6 +88,16 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    (Bot.trades: the odds' kill times x TRADE_MARGIN), and with an equal at its own pace (2.) that seldom holds: trades
    9.8 a thousand thinks (Noble 58.6), third party 53.5 (81.9), callouts 7.5 (18.7). Inside team_play (team_reading)
    it reads every man as before 2. (odds.acc_of); its own fights, break-offs and chases keep 2.
+
+9. Team games (Dec 3, from his two 4v4s after 8., logs/trace_reach_forge_halo_20261203-214145, Experimental 50-37, and
+   -215039, him in for one of them, 50-40): it won both, died a quarter less often than Noble and took fewer rounds a
+   kill (14.0 and 15.9 to 17.9 and 18.5), but traded a quarter as often (24.8 and 15.8 a thousand thinks to 97.9 and
+   61.8), fought 9-10% of its thinks (Noble 17-18%) and held on a dot 14% of them in the first: 60-67% of its deaths
+   outnumbered (53-58%). dot_hold waits no more while a teammate within TEAM_FIGHT_R fights (mate_fighting). And a fall
+   is learned no more with a man it knew of within FALL_ENEMY_R in its last FALL_ENEMY_S s (read_fall): at 424 s of the
+   second a Noble's melee as it dropped off the middle platform (67.6, 210.1, 62.4), the man known 3.6 u off falling to
+   0.4 u, was learned as a fall; that entry was taken out of user/experimental_falls.json. The three real falls of the
+   first game (20261203-145022) had no man within 16 u.
 """
 import contextlib
 import json
@@ -114,6 +124,10 @@ OUT_MELEE_PAD = 0.5                 # u: 6. within melee_r + this of him it swin
 OUT_AWAY = 4.0                      # u: 6. no spot out of his sight: a walk this far straight away from him
 NEAR_DOT_R = 6.0                    # u: 7. a dot this near and out of sight: watched straight on (close_dot_look)
 NEAR_DOT_H = 0.6                    # u: ... at his head's height over where it guesses his feet are
+FALL_ENEMY_R = 4.0                  # u: a man it knew of this near in its last FALL_ENEMY_S s: no fall learned
+FALL_ENEMY_S = 1.0                  # s
+TEAM_FIGHT_R = 20.0                 # u: 9. a teammate fighting this near: no dot hold (Bot.THIRD_R's)
+TEAM_FIGHT_FRESH = 1.0              # s: 9. ... his fight posted this lately
 FALL_HAZARD_R = 1.4                 # u: a route goes round a drop point by this much
 FALL_GOAL_R = 3.0                   # u: no goal this near a drop point or the edge it went off
 FALL_Z = 2.0                        # u: ... on about its floor
@@ -186,10 +200,15 @@ def add_fall(layout, edge, drop):
 
 
 def read_fall(hist, t_end):
-    """From a life's last HIST_S s [(t, pos, shield + health)]: (edge, drop) when it ended in a fall, else None."""
+    """From a life's last HIST_S s [(t, pos, shield + health[, an enemy near])]: (edge, drop) when it ended in a fall,
+    else None. (Dec 3, his 4v4 20261203-215039 at 424 s: a Noble's melee as it dropped off a platform, no damage read
+    on the way down, was learned as a fall and banned the spot: a known enemy within FALL_ENEMY_R in its last
+    FALL_ENEMY_S s, no fall.)"""
     win = [h for h in hist if h[0] >= t_end - FALL_WINDOW]
     if len(hist) < 3 or len(win) < 2:
         return None
+    if any(len(h) > 3 and h[3] for h in hist if h[0] >= t_end - FALL_ENEMY_S):
+        return None                              # (a man on it: killed, not fallen)
     a, b = hist[-2], hist[-1]
     if b[0] - a[0] <= 0.0 or (a[1].z - b[1].z) / (b[0] - a[0]) < FALL_SPEED:
         return None                              # landed, or never left the floor: killed, not fallen
@@ -220,9 +239,17 @@ def watch(bot, me, now):
     if not me.alive or me.vehicle not in (None, -1):
         hist.clear()
         return
-    hist.append((now, me.pos, me.shield + me.health))
+    hist.append((now, me.pos, me.shield + me.health, enemy_near(bot, me, now)))
     while hist and now - hist[0][0] > HIST_S:
         hist.popleft()
+
+
+def enemy_near(bot, me, now):
+    """A man it knows of (seen, a dot, a hit: under FALL_ENEMY_S s old) within FALL_ENEMY_R of it."""
+    per = getattr(bot, "per", None)
+    beliefs = getattr(per, "beliefs", None) or {}
+    return any(isinstance(k, int) and now - b.t <= FALL_ENEMY_S and (b.pos - me.pos).length() < FALL_ENEMY_R
+               for k, b in beliefs.items())
 
 
 def fall_hazards(bot, me, now):
@@ -292,12 +319,16 @@ def recharge_hit(bot, default):
     return 0.0 if profiles.fixed_experimental(bot.p) else default
 
 
-def dot_hold(bot, now, me, snap, scores, seen, full, wait_score, stand_r):
+def dot_hold(bot, now, me, snap, scores, seen, full, wait_score, stand_r, team_fights=None):
     """5. Experimental, shield full, nobody in view, its top choice a hunt on a man known in the last DOT_FRESH s: it
     waits where it stands (a retreat to its own spot at wait_score, Bot.PEEK_WAIT_SCORE, with peek_shuffle's side steps
     and its watch on the newest belief), DOT_HOLD_S at most on that man; then the hunt as before. Not for a hurt man
     (his shield under DOT_HURT), a weak one, one within stand_r (Bot.DEMON_STAND_R: stand_ground turns it on him), a
-    hit in the last second, a vehicle, carrying, Race or Infection, or outside Reach."""
+    hit in the last second, a vehicle, carrying, Race or Infection, or outside Reach. (9.) Nor while a teammate within
+    TEAM_FIGHT_R fights a man (team_fights: Bot.TEAM_TARGETS of its team, {bot id: (t, the man or None)}, posted under
+    TEAM_FIGHT_FRESH s ago): the usual rules, its trade or third party (8.)."""
+    if team_fights and profiles.fixed_experimental(bot.p) and mate_fighting(bot, now, me, snap, team_fights):
+        return
     st = bot.__dict__.get("_exp_dot")
     if (not profiles.fixed_experimental(bot.p) or getattr(bot, "game", None) != "reach" or seen or not scores
             or me.vehicle not in (None, -1) or me.has_flag or snap.mode in ("race", "infection")
@@ -420,3 +451,14 @@ def team_reading(bot):
         yield
     finally:
         bot._exp_team = was
+
+
+def mate_fighting(bot, now, me, snap, team_fights):
+    """9. A teammate within TEAM_FIGHT_R, alive, who posted a man he fights under TEAM_FIGHT_FRESH s ago."""
+    for j, (t, k) in team_fights.items():
+        if j == me.id or k is None or not 0.0 <= now - t <= TEAM_FIGHT_FRESH:
+            continue
+        m = snap.player(j)
+        if m is not None and m.alive and m.team == me.team and (m.pos - me.pos).length() <= TEAM_FIGHT_R:
+            return True
+    return False

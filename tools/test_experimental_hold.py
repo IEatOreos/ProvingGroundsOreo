@@ -53,6 +53,37 @@ class DotHoldTests(unittest.TestCase):
         self.assertEqual(decide(b, me, snap, 50.0)[0], "hunt")
 
 
+class TeamTests(unittest.TestCase):
+    """9. No dot hold while a teammate within TEAM_FIGHT_R fights (his two 4v4s after change 8)."""
+
+    def mate(self, snap, at, fighting=True, t=50.0):
+        from brain.core import PlayerState
+        m = PlayerState(9, 0, "mate", at, weapon="dmr", weapons=["dmr"])
+        snap.players.append(m)
+        return {9: (t, 1 if fighting else None)}
+
+    def test_a_mate_fighting_near_no_hold(self):
+        b, me, foe, snap = H.setup(tier="experimental", shield=1.0)
+        fights = self.mate(snap, Vec(10.0, 5.0, 0.0))
+        scores = {("hunt", foe.pos): 3.24}
+        X.dot_hold(b, 50.0, me, snap, scores, [], 0.95, 3.45, 6.0, fights)
+        self.assertEqual(scores, {("hunt", foe.pos): 3.24})
+
+    def test_a_mate_far_idle_or_stale_holds(self):
+        for at, fighting, t in ((Vec(40.0, 0.0, 0.0), True, 50.0), (Vec(10.0, 5.0, 0.0), False, 50.0),
+                                (Vec(10.0, 5.0, 0.0), True, 48.0)):
+            with self.subTest(at=at, fighting=fighting, t=t):
+                b, me, foe, snap = H.setup(tier="experimental", shield=1.0)
+                fights = self.mate(snap, at, fighting, t)
+                scores = {("hunt", foe.pos): 3.24}
+                X.dot_hold(b, 50.0, me, snap, scores, [], 0.95, 3.45, 6.0, fights)
+                self.assertIn(("retreat", me.pos), scores)
+
+    def test_bot_passes_its_teams_fights(self):
+        src = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
+        self.assertIn('TEAM_TARGETS.get(((s.map or {}).get("name"), me.team)))', src)
+
+
 class RechargeTests5(unittest.TestCase):
     def test_cover_hold_right_after_a_hit(self):
         for tier, want in (("experimental", "retreat"), ("noble", "hunt")):
@@ -75,7 +106,7 @@ class HookTests(unittest.TestCase):
     def test_bot_calls_them(self):
         src = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
         self.assertIn("if now - hurt < experimental.recharge_hit(s, DEMON_RECHARGE_HIT):", src)
-        self.assertIn("experimental.dot_hold(s, now, me, snap, scores, seen, DEMON_FULL, PEEK_WAIT_SCORE, DEMON_STAND_R)",
+        self.assertIn("experimental.dot_hold(s, now, me, snap, scores, seen, DEMON_FULL, PEEK_WAIT_SCORE, DEMON_STAND_R,",
                       src)
         self.assertLess(src.index("s.take_space(now, me, snap, scores, seen)"), src.index("experimental.dot_hold("))
 

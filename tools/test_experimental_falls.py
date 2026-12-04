@@ -109,6 +109,29 @@ class LearnTests(Base):
         X.watch(b, Me(Vec(20.0, 160.0, 40.0)), t + 4.0)           # next seen alive at its spawn
         self.assertEqual(len(X.falls("reach_forge_halo/variants/vtest")), 1)
 
+    def test_a_man_on_it_is_no_fall(self):
+        # (Dec 3, his 4v4 at 424 s: a Noble's melee as it dropped off a platform was learned as a fall)
+        from types import SimpleNamespace
+        from brain.bot import Belief
+        b = FakeBot("experimental", "reach_forge_halo/variants/vtest")
+        b.per = SimpleNamespace(beliefs={7: Belief(Vec(63.5, 205.0, 58.0), Vec(), 0.0, True, "eyes")})
+        t = 100.0
+        for i, z in enumerate([60.0] * 8 + [59.4, 58.5, 57.6, 56.6]):
+            b.per.beliefs[7].t = t                       # (known all the way down, 2.5 u off at the end)
+            X.watch(b, Me(Vec(66.0 - 0.3 * i, 205.0, z)), t)
+            t += 0.25
+        X.watch(b, Me(Vec(60.0, 205.0, 56.6), alive=False), t)
+        self.assertEqual(X.falls("reach_forge_halo/variants/vtest"), [])
+        b2 = FakeBot("experimental", "reach_forge_halo/variants/vtest")          # (the same man 20 u off: a fall)
+        b2.per = SimpleNamespace(beliefs={7: Belief(Vec(83.0, 205.0, 60.0), Vec(), 0.0, True, "eyes")})
+        t = 200.0
+        for i, z in enumerate([60.0] * 8 + [59.4, 58.5, 57.6, 56.6]):
+            b2.per.beliefs[7].t = t
+            X.watch(b2, Me(Vec(66.0 - 0.3 * i, 205.0, z)), t)
+            t += 0.25
+        X.watch(b2, Me(Vec(60.0, 205.0, 56.6), alive=False), t)
+        self.assertEqual(len(X.falls("reach_forge_halo/variants/vtest")), 1)
+
     def test_no_save_when_off(self):
         X.SAVE = False
         b = FakeBot("experimental", "reach_forge_halo/variants/vtest")

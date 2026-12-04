@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Experimental change 9: no dot hold while a teammate fights; no fall with a man on it, 2026-12-03
+
+- From the owner's two 4v4s after change 8 on Asylum. In the first (`logs/trace_reach_forge_halo_20261203-214145`) he was on Experimental's team with no kill. In the second (`-215039`) he played in place of one of its bots.
+- What went right:
+  - Experimental won both, 50-37 and 50-40 (him 16-10).
+  - K/D 1.27 to Noble's 0.74, then the bots 1.13 to 0.80. Deaths per 10 minutes alive 15.0 and 13.5, to 20.9 and 17.3.
+  - Rounds a kill 14.0 and 15.9, to Noble's 17.9 and 18.5 (16.2 to 15.0 before change 7). Part switches 23-26 a fighting minute (Noble 38-46).
+  - It lived through 48% of its one-shot moments in the first (Noble 40%).
+  - Instant trades 24.8 and 15.8 a thousand thinks (9.8 before change 8). No falls.
+- What went wrong:
+  - It still traded a quarter as often as Noble (97.9 and 61.8), and 5% of its deaths in the first were traded within 4 s (Noble 15%).
+  - It fought 9-10% of its thinks (17-18%) and held on a radar dot 14% of them in the first: 60-67% of its deaths outnumbered (53-58%).
+  - At 424 s of the second a Noble's melee, as AshenBlade dropped off the middle platform at (67.6, 210.1, 62.4), was learned as a fall. No damage read on the way down; the Noble, known all the way, closed from 3.6 to 0.4 u. That banned its goals within 3 u of the spot.
+- `brain/experimental.py`:
+  - `dot_hold` waits no more while a teammate within 20 u fights a man (`mate_fighting`: the team's `Bot.TEAM_TARGETS`, posted under 1 s ago). In the two games, 14-15% of its dot holds were made with a bot teammate fighting within 20 u.
+  - `read_fall` learns no fall with a man it knew of within 4 u in its last 1 s (`enemy_near`, kept in the life's history each think). The three real falls of the first game (`20261203-145022`) had no man within 16 u.
+- The false entry was taken out of `user/experimental_falls.json` (local, not in git; the old file kept in the session's scratchpad).
+- `brain/bot.py`: the team's fights passed to `dot_hold`.
+- Validation:
+  - `tools/test_experimental_falls.py` gains 1 test (a man 2.5 u off at the end: no fall; 20 u off: a fall).
+  - `tools/test_experimental_hold.py` gains 3 (a mate fighting near: no hold; far, idle or stale: the hold; the hook).
+  - `test_experimental_*` (51), `test_demon_*` (254), `test_noble_*` (118) and `test_reach_team_demon` (17) pass.
+  - The full suite: 2228 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Experimental change 8: team play reads a Noble as before change 2, 2026-12-03
 
 - From the owner's 4v4 Experimental vs Noble on Asylum (`logs/trace_reach_forge_halo_20261203-212359`). He was on Noble's team, 1 kill.
