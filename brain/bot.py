@@ -2921,7 +2921,7 @@ class Bot:
             if now - out < DEMON_RECHARGE_ARM:
                 return
             r = s.recharge_hold = dict(t=now, spot=None)
-        if now - hurt < DEMON_RECHARGE_HIT:
+        if now - hurt < experimental.recharge_hit(s, DEMON_RECHARGE_HIT):   # (custom, Dec 3: Experimental, none)
             return
         if any(dist(me.pos, b.pos) < DEMON_STAND_R for k, b in s.per.beliefs.items() if isinstance(k, int)
                and (b.seen or (b.source in ("radar", "hit") and now - b.t < DEMON_STAND_FRESH))):
@@ -6085,6 +6085,7 @@ class Bot:
         s.noble_spot(now, me, snap, scores, seen)           # (custom, Nov 20: Noble: a winning spot, not a walk at him)
         s.take_space(now, me, snap, scores, seen)           # (custom, Nov 22: Demon / Noble: Take Space after a kill;
         #                                                     Nov 24: Flankers and Rushers but Easy, all match)
+        experimental.dot_hold(s, now, me, snap, scores, seen, DEMON_FULL, PEEK_WAIT_SCORE, DEMON_STAND_R)   # (custom, Dec 3)
         s.flag_fight_scores(now, me, snap, scores)      # (custom, Nov 17: Reach carrier dying anyway: drop it and fight)
         s.power_commit(now, me, snap, scores, hit_recent)   # (custom, Nov 18: a power weapon run is finished)
         # what the bot weighed and why (tools/observer.py): the scores and the facts behind them

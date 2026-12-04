@@ -42,6 +42,23 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    day's three games: Experimental died 50 of 120 (42%) against 17 of 96 (18%), and killed 31% against 30%; Noble died
    38% against 23%. Experimental takes no such spot (spots_off): its hunt, hold or patrol as the rest of its rules
    choose. Noble keeps them.
+
+5. Let him come; cover right after a hit (Dec 3, from his fourth Experimental vs Noble 1v1 on Asylum,
+   logs/trace_reach_forge_halo_20261203-190546, Experimental 28-27, him in it but in no kill). With the spot walks
+   gone it walked at Noble's tracker dot instead (Bot.decide's dot check, 2.7 + 0.5 x aware): its hunt was the dot
+   about 3,300 of the match's think ticks, him at full shield nearly always. The first sight of the other bot after
+   3 s or more unseen, by its goal just before, over the day's four games: off a hunt it died 47% and killed 35%
+   (51), holding 23% and 27% (75); moving or standing at the time made no difference. With its shield full and its top
+   choice a hunt on a man known in the last 3 s (out of its sight, not weak, his shield DOT_HURT or more, farther than
+   Bot.DEMON_STAND_R), it waits where it stands, watching for him (dot_hold: Bot.peek_timing's wait, PEEK_WAIT_SCORE,
+   its side steps), DOT_HOLD_S at most for that man; then the hunt as before. A hurt man is hunted at once, and a hit
+   in the last second leaves it to the usual rules.
+   The owner: "none of them hid in cover until full health". Health refills on this variant (no bot spent any time at
+   a full shield with its health down), so a full shield is the measure (Bot.DEMON_FULL 0.95). Hurt and out of sight,
+   Experimental waited to full in 32-42% of those times; seen again before full it died 14 of 23 (walking out, 8: 6;
+   found in its cover, 15: 8). It walked out in the first second after a hit, when Bot.demon_recharge leaves it to the
+   usual rules (DEMON_RECHARGE_HIT 1 s): the fight's chase of a man gone out of sight, a hunt, its post. Experimental's
+   hold starts after DEMON_RECHARGE_ARM out of sight alone (recharge_hit 0).
 """
 import json
 import os
@@ -54,6 +71,11 @@ STORE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 FALLS_FILE = "experimental_falls.json"
 SAVE = True                         # (tests: False)
 
+DOT_HOLD_S = 4.0                    # s: 5. the longest it waits on one man's dot before hunting him
+DOT_FRESH = 3.0                     # s: a man known this lately (a dot, a sighting) is waited on
+DOT_NEAR = 3.0                      # u: ... his belief this near its top hunt's point
+DOT_HURT = 0.5                      # his shield under this: hurt, hunted at once
+DOT_RESET = 10.0                    # s after a wait began, the same man is waited on again
 FALL_HAZARD_R = 1.4                 # u: a route goes round a drop point by this much
 FALL_GOAL_R = 3.0                   # u: no goal this near a drop point or the edge it went off
 FALL_Z = 2.0                        # u: ... on about its floor
@@ -224,3 +246,47 @@ def enemy_acc(bot, prof, acc, game):
 def spots_off(bot):
     """4. Experimental takes none of Noble's winning spots (Bot.noble_spot); every other bot as its rules say."""
     return profiles.fixed_experimental(bot.p)
+
+
+def recharge_hit(bot, default):
+    """5. Experimental: no wait after a hit before its cover hold (Bot.demon_recharge, DEMON_RECHARGE_HIT); default for
+    every other bot."""
+    return 0.0 if profiles.fixed_experimental(bot.p) else default
+
+
+def dot_hold(bot, now, me, snap, scores, seen, full, wait_score, stand_r):
+    """5. Experimental, shield full, nobody in view, its top choice a hunt on a man known in the last DOT_FRESH s: it
+    waits where it stands (a retreat to its own spot at wait_score, Bot.PEEK_WAIT_SCORE, with peek_shuffle's side steps
+    and its watch on the newest belief), DOT_HOLD_S at most on that man; then the hunt as before. Not for a hurt man
+    (his shield under DOT_HURT), a weak one, one within stand_r (Bot.DEMON_STAND_R: stand_ground turns it on him), a
+    hit in the last second, a vehicle, carrying, Race or Infection, or outside Reach."""
+    st = bot.__dict__.get("_exp_dot")
+    if (not profiles.fixed_experimental(bot.p) or getattr(bot, "game", None) != "reach" or seen or not scores
+            or me.vehicle not in (None, -1) or me.has_flag or snap.mode in ("race", "infection")
+            or getattr(snap, "shieldless", False) or me.shield < full
+            or now - getattr(bot.per, "hurt_at", -99.0) < 1.0):
+        if seen:
+            bot._exp_dot = None
+        return
+    top = max(scores, key=scores.get)
+    if top[0] != "hunt" or not isinstance(top[1], Vec):
+        return
+    near = [((b.pos - top[1]).length(), k, b) for k, b in bot.per.beliefs.items()
+            if isinstance(k, int) and not b.seen and now - b.t < DOT_FRESH]
+    if not near or min(near, key=lambda x: x[0])[0] > DOT_NEAR:
+        return
+    _, k, b = min(near, key=lambda x: x[0])
+    e = snap.player(k)
+    if (e is None or not e.alive or e.team == me.team or bot.weak(e) or e.shield < DOT_HURT
+            or (me.pos - b.pos).length() < stand_r):
+        return
+    if st is None or st[0] != k or now - st[1] > DOT_RESET:
+        st = bot._exp_dot = (k, now)
+    if now - st[1] >= DOT_HOLD_S:
+        return                                  # (waited: he is not coming, the hunt as before)
+    for key in [x for x in scores if x[0] == "hunt" and isinstance(x[1], Vec) and (x[1] - b.pos).length() <= DOT_NEAR + 2.0]:
+        del scores[key]
+    scores[("retreat", me.pos)] = max(scores.get(("retreat", me.pos), 0.0), wait_score)
+    bot.peek_wait = (k, now)                    # (peek_shuffle: side steps on this spot, out of his sight)
+    bot.peek_spots = [(t, p) for t, p in getattr(bot, "peek_spots", ()) if now - t < 3.0][-8:] + [(now, me.pos)]
+    bot.note(f"experimental: #{k} known near, holding for him ({now - st[1]:.1f} s)")

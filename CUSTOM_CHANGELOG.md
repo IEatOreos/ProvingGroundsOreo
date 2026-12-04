@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Experimental change 5: lets him come; cover right after a hit, 2026-12-03
+
+- From the owner's fourth Experimental vs Noble 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-190546`, 15 minutes). He was in it with no kill; his one death was his own fall, left out.
+  - Experimental won 28-27 (K/D 1.04; Noble 0.96). No bot fell. Experimental made no spot walks.
+  - Change 4's gains: "never saw him" fell to 4% of its deaths (22% the game before) and "started hurt" to 0% (11%).
+  - It still died in 25 of 65 first sightings (38%), and lost at 6-9 u again, 4-10.
+- With the spot walks gone, it walked at Noble's tracker dot (`Bot.decide`'s dot check, 2.7 + 0.5 x aware). That was its hunt on about 3,300 think ticks, with Noble at full shield nearly always.
+- Measure, over the day's four games: the first sight of the other bot after 3 s or more unseen, by what Experimental was doing just before, and what came in the next 5 s.
+  - Off a hunt (51): died 47%, killed 35%.
+  - Holding (75): died 23%, killed 27%.
+  - Moving or standing at the time made no difference (32-37% died either way).
+- `brain/experimental.py` `dot_hold`, one hook after `Bot.take_space`. When Experimental's shield is full and its top choice is a hunt on a man known in the last 3 s, it waits where it stands, watching for him, for up to `DOT_HOLD_S` (4 s) on that man, then hunts as before.
+  - The wait is `Bot.peek_timing`'s: a retreat to its own spot at `PEEK_WAIT_SCORE`, with `peek_shuffle`'s side steps.
+  - It hunts at once instead when the man is hurt (shield under 0.5), weak or within `DEMON_STAND_R`, or when it was hit in the last second.
+  - `peek_timing` itself never fires in a 1v1: it needs a teammate bot to see the man's face.
+- The owner also asked: "none of them hid in cover until full health". Asked "Do you have the correct calculation on full shields?": full is `DEMON_FULL` 0.95 and the shield reads up to 1.00. Health refills on this variant, and no bot spent any time at a full shield with its health down, so a full shield is the measure.
+  - Hurt and out of sight, Experimental waited to full in 32-42% of those times over the last three games.
+  - Seen again before full, it died 14 of 23: 6 of 8 when it walked out, 8 of 15 when found in its cover.
+  - The walk-outs came in the first second after a hit, when `Bot.demon_recharge` leaves it to the usual rules (`DEMON_RECHARGE_HIT`): chasing the man it fought after he went out of sight, a hunt, its post.
+- `recharge_hit`, one hook in `Bot.demon_recharge`: Experimental's cover hold starts once it has been out of sight `DEMON_RECHARGE_ARM` (0.5 s), with no wait after a hit. Noble keeps the 1 s. Not changed: Noble walking in on its cover.
+- Validation:
+  - New `tools/test_experimental_hold.py` (8 tests, on `test_demon_recharge`'s full-decide setup): it waits on the dot where Noble hunts it; it hunts after the wait, at a hurt man, and at one within 6 u; the cover hold starts 0.4 s after a hit for Experimental only; the hooks.
+  - `test_experimental_*` (30), `test_demon_*` (254), `test_noble_*` (118), `test_mythic_*` (7), `test_reach_team_demon` (17), `test_squad_styles` (17) and `test_take_space` (17) pass.
+  - The full suite: 2197 tests, the same 3 failures as before change 2, none in these rules.
+- Untested in game.
+
 ### Experimental change 4: no spot walks; change 3 undone, 2026-12-03
 
 - From the owner's third Experimental vs Noble 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-184149`, 15 minutes). He was in it but in no kill.
