@@ -1338,6 +1338,10 @@ def main():
         from brain import noble as noble_mod
         noble_mod.SAVE = False
         print("Experimental in this match: Noble's learned files are read only", flush=True)
+    from brain import experimental_runner          # (custom, Dec 4) the owner's runner switch (user/experimental_runner.on)
+    experimental_runner.RUNNER = experimental_runner.switch_on()
+    if experimental_runner.RUNNER:
+        print("Experimental runner switch on: every Experimental runs, never shoots", flush=True)
     PACK_LEADER = pack_leader_name()     # (custom, Nov 29) who a Packhunter follows of the people (director.pack_groups)
     dealt = {}                         # team -> bots dealt a style / tier so far (roster_pick)
     flag_before = {}

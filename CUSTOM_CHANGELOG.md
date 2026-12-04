@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Experimental runner, version 2: the owner's survival guide, 2026-12-04
+
+- The first runner, hunted on Asylum (`logs/trace_reach_forge_halo_20261204-155440`): killed 3 times in 2.5 minutes, lives 40-41 s. The owner: "After 3 kills I was already tired of it. They have zero clue how to survive."
+  - It moved 11-31 u a life and pressed crouch 75-90% of it.
+  - Once it stayed within a metre of one spot for 20 s with him 4 u away.
+  - Its spot picker looked only at the 40 cover spots nearest it. Asylum has 1,200-1,700 within 22 u, so every pick was 2-4 u off. It crouched whenever it was by its spot.
+- He answered ten questions on surviving on foot. His answers are in `docs/RUNNER_SURVIVAL_GUIDE.md`, by situation, with how the runner does each. On grenades: "Yes, grenades".
+- `brain/experimental_runner.py` rebuilt from the guide:
+  - **Spotted:** it breaks his line first ("corner it"): the nearest hidden spot on the way away from him, picked again every 0.6 s.
+  - **Line broken:**
+    - If his dot pushes (1 u nearer in 1.5 s, or within 6 u), it moves on to a far spot 8-25 u off. The spot is hidden from where he is and where his dot is heading (1.5 s ahead), reached by the straight route he has the least line on.
+    - If his dot does not push, it stays put to recharge.
+  - **How a far spot is scored:** distance from him, a change of floor, cover round it, not near where he saw it in the last 20 s, what it learned there, and noise.
+    - Candidates: the 12 nearest cover spots and 48 more drawn from all within 25 u, within 4 u of its floor.
+    - Only the best 8 hidden ones have their routes judged.
+  - **Grenade:** one between it and him as it breaks his line (he is 4-20 u off), at most every 8 s. It turns to him for 0.12 s, aims at the floor and throws, still walking the same way. Never a shot or a melee.
+  - **Head down:** with its back to him (he is over 100 degrees off its view), it looks at the ground.
+  - **Abilities:**
+    - sprint and evade when spotted or moving on;
+    - camo in its corner once his line has been broken over 0.5 s;
+    - a hologram at him;
+    - the jetpack up a floor;
+    - armor lock only for a grenade within 2.5 u.
+  - **Crouch:** only holding still on its spot, or crouch-walking when he is within 12 u, has not seen it for 2 s and cover is thin.
+  - The learning is as before.
+- Found on the way: Reach's crouch press never reaches the game. The owner: "the bot never once crouched". `native/reach.cpp` writes only jump and fire into a bot's action; `maps/_inputs/reach.json` has no crouch. No Reach bot has crouched. Standing still is off the motion tracker anyway. Left for a decode with him in game.
+- The runner switch is read by `tools/live_bots.py` at each match's start (`switch_on`). The module's `RUNNER` is off by default, so the other Experimental tests are not run against his switch: with it on, 7 of them failed.
+- On the hunted game's positions, Asylum's terrain:
+  - breaking his line picks a corner he cannot see, 5-9 u off when he is on it, always 6 u or more from him;
+  - moving on picks 12-23 u off, out of his line, often a floor up or down;
+  - picks cost 4-10 ms (break) and 14-31 ms (move on), made at most every 0.6 s or 3 s.
+- Validation:
+  - `tools/test_experimental_runner.py` (18 tests). New ones: his dot pushing moves it on far, his dot holding keeps it; not where he saw it; a grenade between as his line breaks, one only; head down with its back to him; crouch on its spot, not on the run, crouch-walk unseen near him; its abilities by the guide; the switch off unless the brain sets it.
+  - `test_experimental_*` (72) pass. The full suite: 2248 tests, the same 3 failures as before, none in these rules.
+- Untested in game. The switch (`user/experimental_runner.on`) is still on.
+
 ### Experimental: a runner to hunt (and a checkpoint of Experimental), 2026-12-04
 
 - The owner: "Can we make it possible to save what we have, and test something new? Take all of expirmentals code right now and store it safely. I want the bot to only retreat. I want it to learn how to run away, And I will hunt it the entire time in game."

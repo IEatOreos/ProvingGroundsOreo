@@ -3,24 +3,35 @@
 The owner: "I want the bot to only retreat. I want it to learn how to run away, And I will hunt it the entire time in
 game. And maybe we can teach it how survivability on foot". His answers: it never shoots; a switch on Experimental (the
 fighting Experimental is kept: git tag experimental-checkpoint-2026-12-04, user/experimental_checkpoint_20261204); what
-it learns to do best is to live as long as possible.
+it learns to do best is to live as long as possible. On while user/experimental_runner.on exists (tools/live_bots.py
+reads it at each match's start: RUNNER, switch_on), for Experimental only, on foot.
 
-On while user/experimental_runner.on exists (read at the brain's start: each match), for Experimental only, on foot.
-- Never a shot, a grenade or a melee (runner_act); its aim still follows him while he is in view.
-- Every goal is a hiding place (runner_scores): with a man known in its last RUN_MEMORY s (seen, a dot, his shot,
-  heard), the best of the layout's painted cover spots within RUN_R that he has no line to (Bot.lidar_cover's spots,
-  T.cover_spots; hidden from every man known), else Bot.break_point's spot, else straight away from him. A spot is
-  scored by how far it is from him, how far to walk, whether the walk goes away from him, and what it learned there
-  (pick). Kept while he has no line to it and is no nearer it than RUN_TOO_CLOSE; picked again every RUN_REPICK_SEEN s
-  while he sees it. With nobody known it rests at the safest place it learned (or stays where it is), crouched on the
-  spot (off the motion tracker).
-- Its armor ability (runner_ability): sprint on the way to a spot (Reach's sprint cannot shoot; it does not need to),
-  active camo once a man is known near, a hologram sent at the man who sees it.
+Version 2, from his guide (docs/RUNNER_SURVIVAL_GUIDE.md), after the first build died 3 times in 2.5 minutes ("They have
+zero clue how to survive"): it moved 11-31 u a life and crouched 75-90% of it, its spots all 2-4 u off (the 40 cover
+spots nearest it, of 1,200+ within 22 u). His answers, and grenades: "Yes, grenades".
+- Spotted (in his view, or his round in the last RUN_HIT_S): break his line first ("If I am near a corner I usually just
+  corner it"): the nearest hidden spot on the way away from him (mode "break"), picked again every RUN_REPICK_SEEN s.
+- Line broken: if he pushes ("as soon as I see the dot push me ... I track it while I retreat. Trying to take any path
+  where that dot wont be able to have a LOS on me"), on to a far spot, RUN_FAR_MIN-RUN_R u off, hidden from where he is
+  and where he is heading (his dot's drift, RUN_LEAD s ahead), by a route he has the least line on (mode "relocate").
+  If he does not push ("if he doesnt throw and doesnt push on the radar I stay put until my shields go up"), it stays.
+- A far spot is scored for distance from him, a change of floor ("change elevation, drop a floor"), "loads of cover"
+  round it, not where he saw it last ("obvious location ... I just seen him step behind that rock"), what it learned
+  there, and some noise ("Paths are easy to read" is what he punishes). Candidates: the nearest RUN_NEAR cover spots and
+  RUN_SAMPLE more drawn from all within RUN_R, within RUN_DZ of its floor.
+- One grenade on the ground between it and him as it breaks his line, at most every RUN_NADE_EVERY s ("throw a gernade
+  between me and the pursuer to slow them down while i Run"). Never a shot or a melee.
+- Its back to him: looking down ("keep my head aimed down at the ground when my back is to them").
+- Armor abilities by his words: sprint and evade the moment it is spotted or moves on ("turning and sprinting as far away
+  as possible"), camo in its corner once his line is broken ("picking a corner ... after breaking LOS and waiting it
+  out"), a hologram at him while it runs, the jetpack up to a new floor, armor lock only on a grenade by it.
+- Crouched only holding still on its spot, or crouch-walking when he is close, has not seen it and cover is thin
+  ("I only do that if cover is scarce"). (Reach's crouch press does not reach the game yet: native/reach.cpp writes
+  jump and fire only. Standing still is off the motion tracker anyway.)
 - What it learns, per layout, in user/experimental_runner.json (RUNNER_FILE; written only while SAVE): every RUN_CELL
-  square's seconds alive and deaths there (a place's danger: deaths a minute, with a prior), and every escape: spotted
-  after RUN_UNSEEN_S unseen, the spot it fled to, and whether it was alive RUN_ESCAPED_S later. A spot's escapes and
-  its square's danger move its score; RUN_EXPLORE of noise keeps it trying others. Each life's length is kept too
-  (lives), its measure.
+  square's seconds alive and deaths (a place's danger: deaths a minute, with a prior), and every escape (spotted after
+  RUN_UNSEEN_S unseen: the spot it fled to, and whether it was alive RUN_ESCAPED_S later); a spot's escapes and danger
+  move its score. Each life's length is kept (lives), its measure.
 """
 import json
 import math
@@ -33,17 +44,42 @@ STORE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 SWITCH_FILE = "experimental_runner.on"
 RUNNER_FILE = "experimental_runner.json"
 SAVE = True                         # (tests: False)
-RUNNER = os.path.exists(os.path.join(STORE_DIR, SWITCH_FILE))   # (read once a brain: a match)
+RUNNER = False                      # (the live brain sets it from the switch at a match's start: switch_on)
+
+
+def switch_on():
+    """Is the owner's switch (user/experimental_runner.on) there? tools/live_bots.py sets RUNNER from it."""
+    return os.path.exists(os.path.join(STORE_DIR, SWITCH_FILE))
 
 RUN_SCORE = 9.0                     # over every other goal
 RUN_MEMORY = 8.0                    # s: a man known this lately is run from
-RUN_R = 22.0                        # u: cover spots this near are looked at
-RUN_CANDS = 40                      # ... the nearest this many of them
-RUN_DZ = 2.5                        # u: ... within this of its floor
+RUN_HIT_S = 1.5                     # s: his round this lately: spotted
+RUN_R = 25.0                        # u: cover spots this near are looked at
+RUN_DZ = 4.0                        # u: ... within this of its floor (a floor up or down)
+RUN_NEAR = 12                       # the nearest this many (a corner to break his line)
+RUN_SAMPLE = 48                     # ... and this many more drawn from the rest
+RUN_FAR_MIN = 8.0                   # u: a far spot is at least this far off
 RUN_TOO_CLOSE = 6.0                 # u: a spot this near him is no hiding place
+RUN_LEAD = 1.5                      # s: where his dot is heading
+RUN_LEAD_MAX = 5.0                  # u: ... at most this far
+RUN_PUSH = 1.0                      # u: his dot this much nearer in RUN_PUSH_S: he is pushing
+RUN_PUSH_S = 1.5
 RUN_REPICK_SEEN = 0.6               # s: while he sees it, a new pick this often
-RUN_REPICK = 2.5                    # s: otherwise
+RUN_REPICK = 3.0                    # s: otherwise
 RUN_AT = 1.0                        # u: on its spot
+RUN_SEEN_KEEP = 20.0                # s: a place he saw it in is remembered this long
+RUN_SEEN_R = 5.0                    # u: ... and a spot this near it is an obvious one
+RUN_DENSE_R = 3.0                   # u: cover spots this near a spot: "loads of cover"
+RUN_ROUTE_STEP = 1.5                # u: a route's samples (straight)
+RUN_TOP = 8                         # the best this many by the quick score have their route judged
+RUN_NADE_EVERY = 8.0                # s
+RUN_NADE_R = (4.0, 20.0)            # u: he is this far off for a grenade between
+RUN_NADE_PITCH = -0.55              # rad: down at the floor a few units toward him
+RUN_NADE_TURN = 0.12                # s: turned toward him this long before the press
+RUN_LOOK_DOWN = -0.6                # rad: its view with its back to him
+RUN_BACK = math.radians(100.0)      # rad: he is this far off its view: its back is to him
+RUN_CROUCH_NEAR = 12.0              # u: crouch-walk when he is this near, unseen, and cover is thin
+RUN_THIN = 6                        # cover spots within RUN_DENSE_R under this: thin cover
 RUN_CELL = 2.0                      # u: the squares it learns
 RUN_UNSEEN_S = 2.0                  # s: unseen this long, a sighting is a new escape
 RUN_ESCAPED_S = 8.0                 # s: alive this long after, it escaped
@@ -107,12 +143,18 @@ def escape_rate(lay, p):
     return (ok + 1.0) / (n + 2.0)
 
 
+def _state(bot, now, me):
+    return bot.__dict__.setdefault("_run", {
+        "alive": False, "t": None, "born": None, "pending": None, "saved": now, "last_seen": -99.0, "spot": None,
+        "spot_t": -99.0, "mode": None, "cell": None, "seen_at": [], "dots": [], "broke_t": -99.0, "nade_t": -99.0,
+        "toss": None})
+
+
 def runner_tick(bot, me, now):
     """Each think: time alive in its square, a death and an escape's end, a life's length."""
     if not runner_on(bot) or me is None:
         return
-    st = bot.__dict__.setdefault("_run", {"alive": False, "t": None, "born": None, "pending": None, "saved": now,
-                                          "last_seen": -99.0, "spot": None, "spot_t": -99.0, "cell": None})
+    st = _state(bot, now, me)
     lay = _layout(bot)
     if me.alive and me.vehicle in (None, -1):
         if not st["alive"]:
@@ -137,7 +179,7 @@ def runner_tick(bot, me, now):
             st["pending"] = None
         if st["born"] is not None:
             lay["lives"] = (lay["lives"] + [round(now - st["born"], 1)])[-RUN_LIVES:]
-        st["born"], st["spot"] = None, None
+        st.update(born=None, spot=None, mode=None, seen_at=[], dots=[], toss=None)
         _save()
         st["saved"] = now
     st["alive"] = bool(me.alive)
@@ -147,8 +189,9 @@ def runner_tick(bot, me, now):
         st["saved"] = now
 
 
-# --- where it goes ----------------------------------------------------------------------------------------------
+# --- reading him ----------------------------------------------------------------------------------------------------
 def _threats(bot, now, snap, me):
+    """[(where he is, where he is heading)] of every man known in the last RUN_MEMORY s."""
     out = []
     for k, b in bot.per.beliefs.items():
         if not isinstance(k, int) or now - b.t > RUN_MEMORY:
@@ -156,52 +199,107 @@ def _threats(bot, now, snap, me):
         e = snap.player(k)
         if e is None or not e.alive or e.team == me.team:
             continue
-        out.append(b.pos)
+        lead = b.vel * RUN_LEAD
+        n = lead.flat()
+        if n > RUN_LEAD_MAX:
+            lead = lead * (RUN_LEAD_MAX / n)
+        out.append((b.pos, b.pos + Vec(lead.x, lead.y, 0.0)))
     return out
 
 
-def _open_to(T, spot, threats):
+def pushing(st, now, me, threats):
+    """Is his dot coming at it (RUN_PUSH nearer in RUN_PUSH_S), or within RUN_TOO_CLOSE?"""
+    if not threats:
+        st["dots"] = []
+        return False
+    d = min((me.pos - p).flat() for p, _ in threats)
+    st["dots"] = [x for x in st["dots"] if now - x[0] <= RUN_PUSH_S] + [(now, d)]
+    return d < RUN_TOO_CLOSE or st["dots"][0][1] - d >= RUN_PUSH
+
+
+def _open_to(T, spot, pts):
     try:
-        return any(T.los(q, spot) for q in threats)
+        return any(T.los(q, spot) for q in pts)
     except Exception:
         return True
 
 
-def pick(bot, now, me, threats, rng=None):
-    """The hiding place: (spot, why). threats: where the men known are."""
+def _exposure(T, a, b, pts):
+    """The share of a straight walk a-b's samples a man at pts has a line to."""
+    n = max(2, int((b - a).flat() / RUN_ROUTE_STEP))
+    hit = 0
+    for i in range(1, n + 1):
+        q = a + (b - a) * (i / n)
+        if _open_to(T, q, pts):
+            hit += 1
+    return hit / n
+
+
+def pick(bot, now, me, threats, mode, seen_at=(), rng=None):
+    """The hiding place (spot, why). mode "break": the nearest hidden spot on the way away from him; "relocate": a far
+    one, hidden from where he is and is heading, by the route he has least line on; "rest": the safest it knows."""
+    import numpy as np
     T = bot.T()
     lay = _layout(bot)
     rng = rng or getattr(bot, "rng", None)
+    now_pts = [p for p, _ in threats]
+    pts = now_pts + ([h for _, h in threats] if mode == "relocate" else [])
     cs = getattr(T, "cover_spots", None)
-    best, best_s = None, -1e9
+    scored = []
     if cs is not None and len(cs):
-        import numpy as np
         d = np.hypot(cs[:, 0] - me.pos.x, cs[:, 1] - me.pos.y)
         near = np.nonzero((d < RUN_R) & (np.abs(cs[:, 2] - me.pos.z) < RUN_DZ))[0]
-        for k in near[np.argsort(d[near])][:RUN_CANDS]:
+        order = near[np.argsort(d[near])]
+        rest = order[RUN_NEAR:]
+        if len(rest) > RUN_SAMPLE:
+            rest = np.array((rng.sample(list(rest), RUN_SAMPLE) if rng else list(rest[::max(1, len(rest) // RUN_SAMPLE)])))
+        for k in list(order[:RUN_NEAR]) + list(rest):
             spot = Vec(float(cs[k, 0]), float(cs[k, 1]), float(cs[k, 2]))
-            if threats:
-                far = min((spot - q).flat() for q in threats)
-                if far < RUN_TOO_CLOSE or _open_to(T, spot, threats):
+            walk = (spot - me.pos).flat()
+            if now_pts:
+                far = min((spot - q).flat() for q in now_pts)
+                if far < RUN_TOO_CLOSE:
                     continue
-                away = 1.0 if all((spot - q).flat() >= (me.pos - q).flat() - 0.5 for q in threats) else 0.0
+                away = 1.0 if all((spot - q).flat() >= (me.pos - q).flat() - 0.5 for q in now_pts) else 0.0
             else:
                 far, away = RUN_R, 1.0
-            walk = (spot - me.pos).flat()
-            score = (min(far, 25.0) / 25.0 - 0.8 * walk / RUN_R + 0.5 * away + 0.6 * escape_rate(lay, spot)
-                     - 0.6 * min(danger(lay, spot), 2.0) / 2.0 + (rng.uniform(0.0, RUN_EXPLORE) if rng else 0.0))
-            if score > best_s:
-                best, best_s = spot, score
+            if mode == "break":
+                s = -1.2 * walk / 8.0 + 0.4 * min(far, 20.0) / 20.0 + 0.5 * away
+            else:
+                s = min(far, 25.0) / 25.0 - 0.3 * walk / RUN_R + 0.4 * away - (0.4 if walk < RUN_FAR_MIN else 0.0)
+                if abs(spot.z - me.pos.z) > 1.5:
+                    s += 0.25                               # (a floor up or down)
+                if now_pts and min(abs(spot.z - q.z) for q in now_pts) > 1.5:
+                    s += 0.2                                # (not his floor)
+            dense = int((np.hypot(cs[:, 0] - spot.x, cs[:, 1] - spot.y) < RUN_DENSE_R).sum())
+            s += 0.3 * min(dense, 30) / 30.0
+            if any(now - t <= RUN_SEEN_KEEP and (spot - p).flat() < RUN_SEEN_R for t, p in seen_at):
+                s -= 0.3 if mode == "break" else 0.8        # (where he saw it: the obvious place)
+            s += 0.5 * escape_rate(lay, spot) - 0.5 * min(danger(lay, spot), 2.0) / 2.0
+            s += rng.uniform(0.0, RUN_EXPLORE) if rng else 0.0
+            scored.append((s, spot))
+    scored.sort(key=lambda x: -x[0])
+    best, best_s, judged = None, -1e9, 0
+    for s, spot in scored:
+        if judged >= RUN_TOP:
+            break
+        if pts and _open_to(T, spot, pts):
+            continue                                        # (he has a line to it)
+        judged += 1                                         # (the best RUN_TOP hidden ones: their routes judged)
+        if pts:
+            s -= (0.6 if mode == "break" else 1.0) * _exposure(T, me.pos, spot, pts)
+        if s > best_s:
+            best, best_s = spot, s
     if best is not None:
-        return best, "cover"
-    if threats:
+        return best, mode
+    if now_pts:
         try:
-            q = bot.break_point(me, threats, None)
+            q = bot.break_point(me, now_pts, None)
         except Exception:
             q = None
         if q is not None:
             return q, "out of sight"
-        c = Vec(sum(p.x for p in threats) / len(threats), sum(p.y for p in threats) / len(threats), me.pos.z)
+        c = Vec(sum(p.x for p in now_pts) / len(now_pts), sum(p.y for p in now_pts) / len(now_pts), me.pos.z)
         away = me.pos - c
         n = away.flat() or 1.0
         return me.pos + Vec(away.x / n * 6.0, away.y / n * 6.0, 0.0), "away"
@@ -212,22 +310,39 @@ def runner_scores(bot, now, me, snap, scores, seen):
     """Its goal: a hiding place, over everything (see the module). True when it runs."""
     if not runner_on(bot) or me.vehicle not in (None, -1) or snap.mode == "race":
         return False
-    st = bot.__dict__.setdefault("_run", {"alive": True, "t": now, "born": now, "pending": None, "saved": now,
-                                          "last_seen": -99.0, "spot": None, "spot_t": -99.0, "cell": me.pos})
+    st = _state(bot, now, me)
     threats = _threats(bot, now, snap, me)
-    hit = getattr(bot.per, "attacker_id", None) is not None and now - getattr(bot.per, "attacker_t", -9.0) < 1.5
+    hit = getattr(bot.per, "attacker_id", None) is not None and now - getattr(bot.per, "attacker_t", -9.0) < RUN_HIT_S
     spotted = bool(seen) or hit
+    if spotted:
+        st["seen_at"] = [x for x in st["seen_at"] if now - x[0] <= RUN_SEEN_KEEP][-20:] + [(now, me.pos)]
+    elif now - st["last_seen"] < 1.0 and st["broke_t"] < st["last_seen"]:
+        st["broke_t"] = now                                 # (his line just broken: a grenade between, runner_act)
+    push = pushing(st, now, me, threats)
     T = bot.T()
     spot = st["spot"]
+    if spotted:
+        mode = "break"
+    elif threats and push:
+        mode = "relocate"
+    elif threats or spot is not None:
+        mode = st["mode"] if st["mode"] in ("break", "relocate", "rest") else "rest"
+        if mode == "break" and spot is not None and (me.pos - spot).flat() < RUN_AT:
+            mode = "rest"                                   # (round the corner, he does not push: shields first)
+    else:
+        mode = "rest"
+    pts = [p for p, _ in threats] + ([h for _, h in threats] if mode == "relocate" else [])
     every = RUN_REPICK_SEEN if spotted else RUN_REPICK
-    stale = (spot is None or now - st["spot_t"] > every
-             or (threats and (min((spot - q).flat() for q in threats) < RUN_TOO_CLOSE or _open_to(T, spot, threats))))
+    stale = (spot is None or mode != st["mode"] and mode != "rest"
+             or (mode != "rest" and now - st["spot_t"] > every)
+             or (threats and (min((spot - p).flat() for p, _ in threats) < RUN_TOO_CLOSE or _open_to(T, spot, pts))))
     if stale:
-        spot, why = pick(bot, now, me, threats)
+        spot, why = pick(bot, now, me, threats, mode, st["seen_at"])
         st["spot"], st["spot_t"] = spot, now
-        bot.note(f"runner: {why}, {len(threats)} known")
+        bot.note(f"runner: {why}, {len(threats)} known" + (", he pushes" if push else ""))
+    st["mode"] = mode
     if spotted and now - st["last_seen"] >= RUN_UNSEEN_S and st["pending"] is None:
-        st["pending"] = (cell_key(spot), now)          # (an escape: where it fled to; it ends in runner_tick)
+        st["pending"] = (cell_key(spot), now)               # (an escape: where it fled to; it ends in runner_tick)
     if spotted:
         st["last_seen"] = now
     scores.clear()
@@ -235,31 +350,104 @@ def runner_scores(bot, now, me, snap, scores, seen):
     return True
 
 
-def runner_act(bot, me, act):
-    """Never a shot, a grenade or a melee; crouched on its spot (off the motion tracker)."""
+# --- its hands --------------------------------------------------------------------------------------------------------
+def _turn(act, yaw):
+    """The view to yaw, the walk kept where it went (as Bot.think's shot lock)."""
+    turn = (act.yaw - yaw + math.pi) % (2 * math.pi) - math.pi
+    c, sn = math.cos(turn), math.sin(turn)
+    f, s = act.forward, act.strafe
+    act.forward = max(-1.0, min(1.0, f * c - s * sn))
+    act.strafe = max(-1.0, min(1.0, f * sn + s * c))
+    act.yaw = yaw
+
+
+def runner_act(bot, me, act, now=None, snap=None):
+    """Never a shot or a melee; one grenade between it and him as it breaks his line; its view down with its back to
+    him; crouched holding still on its spot, or crouch-walking when he is near, unseen, and cover is thin."""
     if not runner_on(bot) or me is None or not me.alive or me.vehicle not in (None, -1):
         return
-    act.fire = act.grenade = act.melee = False
+    act.fire = act.melee = act.grenade = False
     act.zoom = 0
+    st = bot.__dict__.get("_run")
+    if st is None:
+        return
+    now = st["t"] if now is None else now
+    he = None
+    fresh = [b for k, b in bot.per.beliefs.items() if isinstance(k, int) and now - b.t < 2.0
+             and (snap is None or (snap.player(k) is not None and snap.player(k).team != me.team))]
+    if fresh:
+        he = min(fresh, key=lambda b: (b.pos - me.pos).flat()).pos
+    toss = st.get("toss")
+    if (toss is None and he is not None and now - st["broke_t"] < 0.4 and now - st["nade_t"] > RUN_NADE_EVERY
+            and RUN_NADE_R[0] <= (he - me.pos).flat() <= RUN_NADE_R[1]):
+        toss = st["toss"] = {"t": now, "yaw": math.atan2(he.y - me.pos.y, he.x - me.pos.x)}
+    if toss is not None:
+        _turn(act, toss["yaw"])
+        act.pitch = RUN_NADE_PITCH
+        act.equipment = act.ability = False
+        if now - toss["t"] >= RUN_NADE_TURN - 1e-6:
+            act.grenade = True
+            st["nade_t"], st["toss"] = now, None
+            bot.note("runner: a grenade between us")
+        return
+    if he is not None:
+        off = abs((math.atan2(he.y - me.pos.y, he.x - me.pos.x) - act.yaw + math.pi) % (2 * math.pi) - math.pi)
+        if off > RUN_BACK:
+            act.pitch = RUN_LOOK_DOWN                       # (its back to him: the head down)
     goal = getattr(bot, "goal", (None, None))
-    if goal[0] == "retreat" and isinstance(goal[1], Vec) and (me.pos - goal[1]).flat() < RUN_AT:
+    if goal[0] != "retreat" or not isinstance(goal[1], Vec):
+        return
+    if (me.pos - goal[1]).flat() < RUN_AT:
         act.crouch = True
         act.equipment = act.ability = act.equipment and me.equipment == "active_camo"
         act.forward, act.strafe = act.forward * 0.3, act.strafe * 0.3
+        return
+    unseen = now - st["last_seen"] > RUN_UNSEEN_S
+    if unseen and he is not None and (he - me.pos).flat() < RUN_CROUCH_NEAR and _thin(bot, me):
+        act.crouch = True                                   # (off his motion tracker where cover is thin)
+        act.equipment = act.ability = act.equipment and me.equipment == "active_camo"
+    else:
+        act.crouch = False
+
+
+def _thin(bot, me):
+    try:
+        import numpy as np
+        cs = bot.T().cover_spots
+        return int((np.hypot(cs[:, 0] - me.pos.x, cs[:, 1] - me.pos.y) < RUN_DENSE_R).sum()) < RUN_THIN
+    except Exception:
+        return False
 
 
 def runner_ability(bot, k, me, x):
-    """Its armor ability: (kind, how, point, hold s, why), False (not now), or None (the usual rules)."""
+    """Its armor ability by the owner's words: (kind, how, point, hold s, why), False (not now), or None (the usual
+    rules)."""
     if not runner_on(bot):
         return None
+    st = bot.__dict__.get("_run") or {}
+    now = st.get("t") or 0.0
     goal, arg = bot.goal
-    at_spot = goal == "retreat" and isinstance(arg, Vec) and (me.pos - arg).flat() < RUN_AT
+    to = arg if goal == "retreat" and isinstance(arg, Vec) else None
+    at_spot = to is not None and (me.pos - to).flat() < RUN_AT
+    seen = x.get("seen") or []
+    spotted = bool(seen) or now - st.get("last_seen", -99.0) < RUN_HIT_S
+    moving = to is not None and not at_spot and (spotted or st.get("mode") == "relocate")
     if k == "sprint":
-        return (k, "self", None, 4.0, "runner: sprint to cover") if goal == "retreat" and not at_spot else False
+        return (k, "self", None, 4.0, "runner: sprint away") if moving else False
+    if k == "evade":
+        return (k, "dash", to, 0.1, "runner: evade away") if moving and spotted else False
     if k == "active_camo":
         known = x.get("push_at") is not None and (x["push_at"] - me.pos).flat() < 20.0
-        return (k, "self", None, 10.0, "runner: camo, hiding") if (known or x.get("seen")) else False
+        broken = not seen and now - st.get("last_seen", -99.0) > 0.5
+        near = to is not None and (me.pos - to).flat() < 2.0
+        return (k, "self", None, 10.0, "runner: camo in a corner") if (known and broken and near) else False
     if k == "hologram":
-        seen = x.get("seen") or []
         return (k, "aim", seen[0].pos, 0.1, "runner: a hologram at him") if seen else False
+    if k == "jetpack":
+        up = to is not None and to.z - me.pos.z > 1.5 and st.get("mode") == "relocate"
+        return (k, "self", None, 1.0, "runner: up a floor") if up else False
+    if k == "armor_lock":
+        nade = x.get("nade")
+        return (k, "self", None, 1.5, "runner: lock, a grenade") if nade is not None and (nade - me.pos).flat() < 2.5 \
+            else False
     return None

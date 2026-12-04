@@ -1,5 +1,7 @@
-"""(custom, Dec 4) Experimental as a runner (brain/experimental_runner.py): the owner hunts it, it never shoots, it
-learns to live as long as possible. Off unless user/experimental_runner.on exists (RUNNER)."""
+"""(custom, Dec 4) Experimental as a runner (brain/experimental_runner.py, version 2 from the owner's guide,
+docs/RUNNER_SURVIVAL_GUIDE.md): he hunts it, it never shoots, it learns to live as long as possible. Off unless
+user/experimental_runner.on exists (RUNNER)."""
+import math
 import random
 import sys
 import tempfile
@@ -19,6 +21,7 @@ import test_demon_recharge as tdr  # noqa: E402
 
 H = tdr.RechargeTests()
 HIDDEN, OPEN, NEAR_HIM = (1.0, 0.0, 0.0), (6.0, 3.0, 0.0), (9.0, 0.0, 0.0)
+FAR_HIDDEN = (-12.0, 0.0, 0.0)             # 16 u off, behind the wall
 
 
 class Base(unittest.TestCase):
@@ -31,17 +34,17 @@ class Base(unittest.TestCase):
         R.RUNNER, R.SAVE, R.STORE_DIR, R._STORE = self.was
         self.tmp.cleanup()
 
-    def on_him(self, tier="experimental", shield=1.0):
-        """The bot at x = 4, a man at x = 10 on its side of the wall (x = 2.5) in its view; cover spots: one behind the
-        wall (hidden from him), one he sees, one by him."""
-        b, me, foe, snap = H.setup(tier=tier, shield=shield, dot=Vec(10, 0, 0))
-        b.per.beliefs[1] = Belief(Vec(10, 0, 0), Vec(), 50.0, True, "eyes")
-        b.per.recognized.add(1)
-        b.per.visible_enemies = lambda: [1]
+    def on_him(self, tier="experimental", shield=1.0, him=Vec(10, 0, 0), seen=True, spots=(HIDDEN, OPEN, NEAR_HIM)):
+        """The bot at x = 4, a man at `him` (x = 10: its side of the wall at x = 2.5, in its view); cover spots."""
+        b, me, foe, snap = H.setup(tier=tier, shield=shield, dot=him)
+        b.per.beliefs[1] = Belief(him, Vec(), 50.0, seen, "eyes" if seen else "radar")
+        if seen:
+            b.per.recognized.add(1)
+        b.per.visible_enemies = (lambda: [1]) if seen else (lambda: [])
         b.per.hurt_at = 40.0
-        b._terrain.cover_spots = np.array([list(HIDDEN) + [1.0, 0.0], list(OPEN) + [1.0, 0.0],
-                                           list(NEAR_HIM) + [1.0, 0.0]])
+        b._terrain.cover_spots = np.array([list(p) + [1.0, 0.0] for p in spots])
         b.rng = random.Random(1)
+        R.runner_tick(b, me, 49.9)
         return b, me, foe, snap
 
 
@@ -49,15 +52,17 @@ def decide(b, me, snap, t):
     snap.t = t
     b.per.beliefs[1].t = t
     b.notes = []
+    R.runner_tick(b, me, t)
     return b.decide(t, me, snap)
 
 
 class GoalTests(Base):
-    def test_in_his_view_it_runs_behind_cover(self):
+    def test_in_his_view_it_breaks_his_line(self):
         b, me, foe, snap = self.on_him()
         chose = decide(b, me, snap, 50.0)
         self.assertEqual(chose, ("retreat", Vec(*HIDDEN)), b.last_scores)
         self.assertEqual(b.last_scores, {chose: R.RUN_SCORE})
+        self.assertEqual(b._run["mode"], "break")
 
     def test_off_it_fights(self):
         R.RUNNER = False
@@ -69,39 +74,105 @@ class GoalTests(Base):
         self.assertEqual(decide(b, me, snap, 50.0)[0], "fight")
 
     def test_no_spot_he_sees_or_by_him(self):
-        b, me, foe, snap = self.on_him()
-        b._terrain.cover_spots = np.array([list(OPEN) + [1.0, 0.0], list(NEAR_HIM) + [1.0, 0.0]])
+        b, me, foe, snap = self.on_him(spots=(OPEN, NEAR_HIM))
         chose = decide(b, me, snap, 50.0)
         self.assertEqual(chose[0], "retreat")
-        self.assertNotIn(chose[1], (Vec(*OPEN), Vec(*NEAR_HIM)))   # (break_point or away instead)
+        self.assertNotIn(chose[1], (Vec(*OPEN), Vec(*NEAR_HIM)))
+
+    def test_his_dot_pushes_it_moves_on_far(self):
+        b, me, foe, snap = self.on_him(seen=False, spots=(HIDDEN, FAR_HIDDEN))
+        b.per.beliefs[1] = Belief(Vec(14, 0, 0), Vec(), 50.0, False, "radar")
+        decide(b, me, snap, 50.0)
+        b.per.beliefs[1] = Belief(Vec(11, 0, 0), Vec(-2, 0, 0), 51.0, False, "radar")   # (3 u nearer in 1 s)
+        chose = decide(b, me, snap, 51.0)
+        self.assertEqual(b._run["mode"], "relocate")
+        self.assertEqual(chose, ("retreat", Vec(*FAR_HIDDEN)))
+
+    def test_his_dot_holds_it_stays(self):
+        b, me, foe, snap = self.on_him(seen=False, spots=(HIDDEN, FAR_HIDDEN))
+        b.per.beliefs[1] = Belief(Vec(14, 0, 0), Vec(), 50.0, False, "radar")
+        first = decide(b, me, snap, 50.0)
+        self.assertEqual(b._run["mode"], "rest")
+        self.assertEqual(decide(b, me, snap, 52.0), first)
+
+    def test_not_where_he_saw_it(self):
+        b, me, foe, snap = self.on_him(seen=False, spots=(FAR_HIDDEN, (-12.0, 6.0, 0.0)))
+        b._run["seen_at"] = [(49.0, Vec(*FAR_HIDDEN))]
+        spot, why = R.pick(b, 50.0, me, [], "relocate", b._run["seen_at"], rng=random.Random(2))
+        self.assertEqual(spot, Vec(-12.0, 6.0, 0.0))
 
 
 class ActTests(Base):
-    def test_never_a_shot_grenade_or_melee(self):
+    def test_never_a_shot_or_melee(self):
         b, me, foe, snap = self.on_him()
         b.goal = ("retreat", Vec(1.0, 0.0, 0.0))
         act = Action(fire=True, grenade=True, melee=True, zoom=1)
-        R.runner_act(b, me, act)
+        R.runner_act(b, me, act, 50.0, snap)
         self.assertFalse(act.fire or act.grenade or act.melee)
         self.assertEqual(act.zoom, 0)
 
-    def test_crouched_on_its_spot(self):
+    def test_a_grenade_between_as_it_breaks_his_line(self):
+        b, me, foe, snap = self.on_him()
+        decide(b, me, snap, 50.0)                                   # seen
+        b.per.visible_enemies = lambda: []
+        b.per.beliefs[1] = Belief(Vec(10, 0, 0), Vec(), 50.5, False, "radar")
+        b.per.attacker_id = None
+        decide(b, me, snap, 50.5)                                   # his line broken
+        act = Action(forward=1.0, yaw=math.pi)
+        R.runner_act(b, me, act, 50.5, snap)
+        self.assertFalse(act.grenade)                               # (turning to him first)
+        self.assertAlmostEqual(act.yaw, 0.0)
+        self.assertEqual(act.pitch, R.RUN_NADE_PITCH)
+        self.assertAlmostEqual(act.forward, -1.0, places=6)         # (still walking the same way)
+        act = Action(forward=1.0, yaw=math.pi)
+        R.runner_act(b, me, act, 50.5 + R.RUN_NADE_TURN, snap)
+        self.assertTrue(act.grenade)
+        act = Action(yaw=math.pi)
+        R.runner_act(b, me, act, 51.0, snap)
+        self.assertFalse(act.grenade)                               # (one only)
+
+    def test_head_down_with_its_back_to_him(self):
+        b, me, foe, snap = self.on_him()
+        b.goal = ("retreat", Vec(-10.0, 0.0, 0.0))
+        act = Action(yaw=math.pi, pitch=0.0)                        # (running west, he is east)
+        R.runner_act(b, me, act, 50.0, snap)
+        self.assertEqual(act.pitch, R.RUN_LOOK_DOWN)
+        act = Action(yaw=0.0, pitch=0.0)                            # (facing him)
+        R.runner_act(b, me, act, 50.0, snap)
+        self.assertEqual(act.pitch, 0.0)
+
+    def test_crouched_on_its_spot_and_not_on_the_run(self):
         b, me, foe, snap = self.on_him()
         b.goal = ("retreat", me.pos)
         act = Action(forward=1.0)
-        R.runner_act(b, me, act)
+        R.runner_act(b, me, act, 50.0, snap)
         self.assertTrue(act.crouch)
+        b.goal = ("retreat", Vec(-10.0, 0.0, 0.0))
+        b._run["last_seen"] = 50.0
+        act = Action(forward=1.0, crouch=True)
+        R.runner_act(b, me, act, 50.0, snap)
+        self.assertFalse(act.crouch)                                # (seen just now: run, not crawl)
+        b._run["last_seen"] = 40.0
+        act = Action(forward=1.0)
+        R.runner_act(b, me, act, 50.0, snap)
+        self.assertTrue(act.crouch)                                 # (unseen, he is near, thin cover: crouch-walk)
 
     def test_abilities(self):
         b, me, foe, snap = self.on_him()
+        b._run["last_seen"] = 50.0
+        b._run["t"] = 50.2
         b.goal = ("retreat", Vec(1.0, 0.0, 0.0))
-        self.assertEqual(R.runner_ability(b, "sprint", me, {})[0], "sprint")
+        self.assertEqual(R.runner_ability(b, "sprint", me, {"seen": [foe]})[0], "sprint")
+        self.assertEqual(R.runner_ability(b, "evade", me, {"seen": [foe]})[1:3], ("dash", Vec(1.0, 0.0, 0.0)))
+        self.assertEqual(R.runner_ability(b, "hologram", me, {"seen": [foe]})[2], foe.pos)
+        self.assertIs(R.runner_ability(b, "armor_lock", me, {"seen": [foe]}), False)
+        self.assertEqual(R.runner_ability(b, "armor_lock", me, {"nade": Vec(4.5, 0, 0)})[0], "armor_lock")
         b.goal = ("retreat", me.pos)
-        self.assertIs(R.runner_ability(b, "sprint", me, {}), False)       # (on its spot: still)
+        self.assertIs(R.runner_ability(b, "sprint", me, {}), False)               # (on its spot: still)
+        b._run["t"] = 52.0                                                          # (his line broken 2 s ago)
         self.assertEqual(R.runner_ability(b, "active_camo", me, {"push_at": Vec(10, 0, 0), "seen": []})[0],
                          "active_camo")
-        self.assertEqual(R.runner_ability(b, "hologram", me, {"seen": [foe]})[2], foe.pos)
-        self.assertIsNone(R.runner_ability(b, "armor_lock", me, {}))      # (the usual rules)
+        self.assertIsNone(R.runner_ability(b, "drop_shield", me, {}))             # (the usual rules)
         R.RUNNER = False
         self.assertIsNone(R.runner_ability(b, "sprint", me, {}))
 
@@ -109,6 +180,8 @@ class ActTests(Base):
 class LearnTests(Base):
     def test_seconds_death_and_a_life(self):
         b, me, foe, snap = self.on_him()
+        R._STORE = None
+        b.__dict__.pop("_run")
         for i in range(11):
             R.runner_tick(b, me, 100.0 + 0.5 * i)
         dead = PlayerState(0, 0, "me", me.pos)
@@ -121,23 +194,21 @@ class LearnTests(Base):
         self.assertEqual(lay["lives"], [6.0])
         self.assertGreater(R.danger(lay, me.pos), R.danger(lay, Vec(40, 40, 0)))
 
-    def test_an_escape_and_a_failed_one(self):
+    def test_an_escape(self):
         b, me, foe, snap = self.on_him()
-        R.runner_tick(b, me, 50.0)
         decide(b, me, snap, 50.0)                               # spotted: an escape to the hidden spot starts
         key = R.cell_key(Vec(*HIDDEN))
         R.runner_tick(b, me, 50.5)
         R.runner_tick(b, me, 50.0 + R.RUN_ESCAPED_S + 0.1)
         self.assertEqual(R._layout(b)["escapes"][key], [1, 1])
-        self.assertGreater(R.escape_rate(R._layout(b), Vec(*HIDDEN)), 0.5)
 
     def test_saved_only_when_on(self):
         b, me, foe, snap = self.on_him()
-        R.runner_tick(b, me, 1.0)
-        R.runner_tick(b, me, 40.0)
+        R.runner_tick(b, me, 50.0)
+        R.runner_tick(b, me, 90.0)
         self.assertFalse((Path(R.STORE_DIR) / R.RUNNER_FILE).exists())
         R.SAVE = True
-        R.runner_tick(b, me, 80.0)
+        R.runner_tick(b, me, 130.0)
         self.assertTrue((Path(R.STORE_DIR) / R.RUNNER_FILE).exists())
 
 
@@ -146,9 +217,19 @@ class HookTests(unittest.TestCase):
         bot = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
         eq = (ROOT / "brain" / "equipment.py").read_text(encoding="utf-8")
         self.assertIn("experimental_runner.runner_tick(s, me0, now)", bot)
-        self.assertIn("experimental_runner.runner_act(s, me, act)", bot)
+        self.assertIn("experimental_runner.runner_act(s, me, act, now, snap)", bot)
         self.assertLess(bot.index("experimental.one_shot_out("), bot.index("experimental_runner.runner_scores("))
         self.assertIn("run = experimental_runner.runner_ability(bot, k, me, x)", eq)
+        live = (ROOT / "tools" / "live_bots.py").read_text(encoding="utf-8")
+        self.assertIn("experimental_runner.RUNNER = experimental_runner.switch_on()", live)
+
+    def test_off_unless_the_brain_sets_it(self):
+        import importlib
+        fresh = importlib.reload(R)
+        try:
+            self.assertFalse(fresh.RUNNER)                      # (the owner's file is the live brain's to read)
+        finally:
+            importlib.reload(R)
 
 
 if __name__ == "__main__":

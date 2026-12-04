@@ -4039,7 +4039,7 @@ class Bot:
             # them a man the capped view had not reached yet passed the check, and the press went into the air
             s.melee_check(me, snap, act)
         s.percentage_sniper_shot(now, me, snap, act)
-        experimental_runner.runner_act(s, me, act)   # (custom, Dec 4: the runner never shoots)
+        experimental_runner.runner_act(s, me, act, now, snap)   # (custom, Dec 4: the runner's hands)
         s.h4_pressed = bool(act.fire)   # (Halo 4 Demon's tap: a release between presses, fight)
         return act
 
