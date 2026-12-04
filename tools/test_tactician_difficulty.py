@@ -49,7 +49,7 @@ class TacticianTests(unittest.TestCase):
     def test_others_unchanged(self):
         self.assertTrue(profiles.protected_aim(make_profile("top", "camper", random.Random(3))))
         self.assertTrue(profiles.protected_aim(make_profile("demon", "camper", random.Random(3))))
-        self.assertFalse(profiles.protected_aim(make_profile("blind", "camper", random.Random(3))))
+        self.assertTrue(profiles.protected_aim(make_profile("blind", "camper", random.Random(3))))   # (Dec 3)
 
     def test_roster_and_launch_keys(self):
         self.assertIn("tactician", botctl.TIER_KEYS)

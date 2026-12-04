@@ -34,8 +34,9 @@ class BlindTests(unittest.TestCase):
                 top = make_profile("top", style, random.Random(seed))
                 self.assertEqual((p.tier, p.label, p.extra), ("top", "blind", None))
                 self.assertTrue(profiles.fixed_high(p) and profiles.fixed_blind(p))
-                self.assertFalse(profiles.protected_aim(p) or profiles.fixed_demon(p))
-                self.assertIs(profiles.precision_profile(p), p)
+                self.assertTrue(profiles.protected_aim(p))           # (Dec 3, the owner: Legendary's DMR precision)
+                self.assertFalse(profiles.fixed_demon(p))
+                self.assertIsNot(profiles.precision_profile(p), p)
                 for k, (a, b) in ranges.items():
                     v = getattr(p, k)
                     self.assertGreaterEqual(v, min(a, b) - 1e-12, k)

@@ -220,9 +220,11 @@ def own_hands(prof):
 
 
 def protected_aim(prof):
-    """Fixed Legendary's protected precision, DMR/sniper head snap and unerring lead; Demon's own, not Blind's or
-    Tactician's."""
-    return fixed_high(prof) and not own_hands(prof)
+    """Fixed Legendary's protected precision, DMR/sniper head snap and unerring lead; Demon's own; (custom, Dec 3, the
+    owner: "Yes, give it") Blind's too, not Tactician's. Blind went 4-13 on Asylum 20261203-224746 at 28.5 DMR rounds a
+    kill (Legendary 8.4): in 8 matches 16.1 rounds a kill and K/D 0.62 to Legendary's 10.0 and 1.03, its own drawn hands
+    on every DMR shot where Legendary's go through this precision. Its drawn hands still aim everything else."""
+    return fixed_high(prof) and not fixed_tactician(prof)
 
 
 def fixed_high(prof):

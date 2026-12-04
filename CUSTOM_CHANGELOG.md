@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Blind gets Legendary's protected DMR and sniper aim, 2026-12-03
+The owner: "The blind difficulty bot last match went 4-13. Why is blind so bad if theyre supposed to mimic legendary but from a numbers game between two difficulties?"; then "Yes, give it".
+- **Why:** Blind's hands are drawn between Legendary's and Demon's, but Legendary's DMR and sniper head shots never use its hands: they go through its protected precision (LEGENDARY_AIM: no aim error) and the head snap at the press. Blind was left out of both (Nov 10), so its DMR fought on its own hands. Live: Asylum 20261203-224746, 4-13 at 28.5 DMR rounds a kill (Legendary 8.4, Demon 6.2); the 8 recent matches with a Blind bot, 16.1 rounds a kill and K/D 0.62 (Legendary 10.0 and 1.03, Normal 15.7 and 0.56).
+- **`brain/profiles.py` protected_aim:** Blind now has it (Tactician still not): the precision profile for its protected head and turret shots, the DMR / sniper head snap and the unerring lead. **`brain/bot.py`:** its DMR trigger waits on the snap as Legendary's does. Its drawn hands still aim everything else; it stays an "own hands" tier for carrying priority.
+- **Validation:** `tools/test_blind_difficulty.py` and `tools/test_tactician_difficulty.py` updated; full suite 2229, 3 failures that fail the same without this change (2 `test_layout_lifts.py`, 1 `test_wheelman.py` from the Experimental tier's header). **Untested in game.**
+
 ### Experimental change 10: Packhunter back, following bots only, 2026-12-03
 
 - From the owner's 4v4 after change 9 on Asylum (`logs/trace_reach_forge_halo_20261203-221108`). He was on Experimental's team, 0-0. Noble won 50-45: K/D 1.11 to Experimental's 0.90.
