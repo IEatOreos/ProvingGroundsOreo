@@ -26,6 +26,7 @@ NO_FLOOR_H = 1.5  # u: (custom, Nov 23) a shooter this far over the floor under 
 RAY_MAX = 1000.0  # u: no line of sight longer than this (_ray: its samples grow with its length)
 LIP_R = 3.0           # u: from the eye, a wall's top step's upper half is rounding, not its cover's lip (_ray)
 PIECE_INDEX_U = 2.0  # u: (custom, Dec 3) the squares the pieces' faces are indexed by (Terrain._pieces_near)
+EXACT_MODES = ("see", "shot_exact")   # (custom, Dec 3) lines whose pieces are judged by their faces (_ray)
 PIECE_END_U = 0.05   # u: (custom, Dec 3) a sight line's ends (the bodies) are not judged by the pieces' faces (_ray)
 PIECE_TOP_EPS = 0.03  # u: a line this far over a placed piece's real wall top passes it (_ray; its faces' samples stop
                       # just short of their edges)
@@ -1544,9 +1545,12 @@ class Terrain:
         head past the pieces' own faces (Forge doors, the circle ramp, rocks, a bridge). Each earlier patch here (piece
         tops, lips, slopes) fixed one edge of the rounding.) A sight line the grid blocks is clear when the level alone
         is (_ray_grid level_only: the level's own walls, solid boxes, floors that are no piece's) and it crosses no
-        piece's face (_pieces_block). Moves, reach, cover and shots keep the grid."""
+        piece's face (_pieces_block). Moves, reach, cover, grenade arcs and aircraft keep the grid. (Dec 3, later: a
+        gun's own line too, mode "shot_exact", a "shot" line on the grid: Bot.line_clear. His next 1v1, 20261203-205234,
+        Experimental's part flipped head / chest 21-38 times a fighting minute in every game today, its head's shot
+        line read blocked on the grid where its sight read clear; its rounds at the head hit 84%, at the chest 44%.)"""
         ok = s._ray_grid(a, b, part, mode, source_height=source_height)
-        if ok or mode != "see" or getattr(s, "piece_tris", None) is None:
+        if ok or mode not in EXACT_MODES or getattr(s, "piece_tris", None) is None:
             return ok
         if not s._ray_grid(a, b, part, mode, source_height=source_height, level_only=True):
             return False

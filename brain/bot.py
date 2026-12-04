@@ -10003,6 +10003,8 @@ class Bot:
                 n_open = head_only and not direct_fire     # (head_only: no line test made, both taken as open)
                 head = noble.part(getattr(s, "game", None), me.weapon, d, target.shield > 0.05, head,
                                   True if n_open else chest_clear, True if n_open else head_clear, s.rng)
+            if direct_fire and not h4:
+                head = experimental.head_first(s, now, tid, head, head_clear)   # (custom, Dec 3: Experimental)
             s.shot_part = (tid, head)
             s.noble_point = None
             if (profiles.fixed_noble(s.p) and direct_fire and not h4 and not (chest_clear or head_clear)
@@ -12734,13 +12736,14 @@ class Bot:
             if parts is None or not parts[int(head)]:
                 return False
             if ray is not None and getattr(T, "point_los", None) is not None:
-                if not T.point_los(*ray, mode="shot"):
+                if not T.point_los(*ray, mode="shot_exact"):     # (custom, Dec 3: pieces by their faces)
                     return False
                 if h4 and not rider_hull_clear(snap, e, ray):
                     return False                     # (a rider's vehicle between: its body takes the round)
             elif getattr(T, "target_parts", None) is not None:
                 shot_parts = T.target_parts(me.pos, e.pos, eye(me).z - me.pos.z,
-                                            aim_height(False, crouched(e)), aim_height(True, crouched(e)), mode="shot")
+                                            aim_height(False, crouched(e)), aim_height(True, crouched(e)),
+                                            mode="shot_exact")   # (custom, Dec 3: pieces by their faces)
                 if not shot_parts[int(head)]:
                     return False
             a, b = ray if ray is not None else (eye(me), e.pos + Vec(0, 0, aim_height(head, crouched(e))))
@@ -14550,8 +14553,10 @@ class Bot:
         dots = sorted(dots, key=lambda kb: dist(me.pos, kb[1].pos))[:DOT_RANKED]
         T = s.T()
         ranked = []
+        guessed = {}                           # (custom, Dec 3: experimental.close_dot_look)
         for k, b in dots:
             g = s.guess(now, me, k, b) or b.pos
+            guessed[k] = g
             d = dist(me.pos, g)
             try:
                 open_ = T.los(g, me.pos)
@@ -14585,6 +14590,9 @@ class Bot:
             best = cur
         t, d, k, how, look = best
         s.dot_watch = k
+        near = experimental.close_dot_look(s, me, how, d, guessed.get(k))   # (custom, Dec 3: Experimental)
+        if near is not None:
+            how, look = "near", near
         return [["radar", f"#{k} {how}", round(look.x, 1), round(look.y, 1)], look]
 
     # --- (custom, Nov 19) map memory: brain/lore.py, Legendary and up (profiles.map_memory)

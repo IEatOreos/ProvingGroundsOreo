@@ -26,11 +26,11 @@ class Cover:
         return False  # the old generic ray can disagree with a clear ray to a specific part
 
     def target_parts(self, *args, mode=None):
-        return self.shot if mode == "shot" else self.sight
+        return self.shot if mode in ("shot", "shot_exact") else self.sight   # (Dec 3: the gun's own line, shot_exact)
 
     def point_los(self, origin, point, mode=None):
         self.head_rays.append((origin, point, mode))
-        return self.live_head[mode == "shot"]
+        return self.live_head[mode in ("shot", "shot_exact")]
 
 
 class DemonFireTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class DemonFireTests(unittest.TestCase):
         self.assertEqual(bot.fx["part"], "head")
         self.assertEqual((action.yaw, action.pitch), angles_to(eye(me), target.head_pos))
         self.assertIn((eye(me), target.head_pos, "see"), cover.head_rays)
-        self.assertIn((eye(me), target.head_pos, "shot"), cover.head_rays)
+        self.assertIn((eye(me), target.head_pos, "shot_exact"), cover.head_rays)
 
     def test_assault_rifle_fires_when_only_head_is_exposed(self):
         bot, me, target, cover = self.scene((False, True), (False, True), weapon="assault_rifle")

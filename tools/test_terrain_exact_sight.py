@@ -66,6 +66,29 @@ class ExactSightTests(unittest.TestCase):
         self.assertFalse(line(T, 6.24, "see"))
 
 
+class ShotExactTests(unittest.TestCase):
+    """(Dec 3, later) The gun's own line (mode "shot_exact", Bot.line_clear) judges pieces by their faces too."""
+    def test_the_gun_line_past_the_end(self):
+        T = built()
+        self.assertTrue(line(T, 6.24, "shot_exact"))
+        self.assertFalse(line(T, 6.24, "shot"))          # (grenade arcs, aircraft: the grid)
+
+    def test_through_the_wall_and_the_levels_wall(self):
+        T = built()
+        self.assertFalse(line(T, 4.0, "shot_exact"))
+        T2 = flat()
+        b = int(np.floor((0.4 - T2.wall_z0) / T2.wall_bin))
+        T2.walls[24, 38:42, 0] |= np.uint64(1) << np.uint64(b)
+        T2.add_faces([((10.0, 4.0, 0.0), IDENT, wall(2.2))])
+        self.assertFalse(line(T2, 6.24, "shot_exact"))
+
+    def test_glass_still_stops_a_round(self):
+        T = built()
+        T._through_glass = lambda a, b: True             # (a bullet-proof pane across the line)
+        self.assertFalse(line(T, 6.24, "shot_exact"))
+        self.assertTrue(line(T, 6.24, "see"))            # (sight passes it)
+
+
 class IndexTests(unittest.TestCase):
     def test_the_index_misses_no_face_a_line_crosses(self):
         rng = random.Random(7)
@@ -90,9 +113,13 @@ class IndexTests(unittest.TestCase):
 
 
 class HookTests(unittest.TestCase):
-    def test_sight_only(self):
+    def test_sight_and_the_guns_line_only(self):
+        import brain.terrain as TM
+        self.assertEqual(TM.EXACT_MODES, ("see", "shot_exact"))
         src = (Path(__file__).resolve().parents[1] / "brain" / "terrain.py").read_text(encoding="utf-8")
-        self.assertIn('if ok or mode != "see" or getattr(s, "piece_tris", None) is None:', src)
+        self.assertIn('if ok or mode not in EXACT_MODES or getattr(s, "piece_tris", None) is None:', src)
+        bot = (Path(__file__).resolve().parents[1] / "brain" / "bot.py").read_text(encoding="utf-8")
+        self.assertEqual(bot.count('mode="shot_exact"'), 2)                      # (Bot.line_clear's two)
 
 
 if __name__ == "__main__":

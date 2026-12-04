@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Experimental change 7: head first, the gun's line by exact shapes, a near dot straight on, 2026-12-03
+
+- From the owner's 1v1 against Experimental on Asylum (`logs/trace_reach_forge_halo_20261203-205234`, his 11-6). The owner: "see what is causing the bot to miss even when im standing still ... I could beat it in half or more of straight up gunfights ... When I chased it while it was regenerating It wasnt looking in my direction even though we had just fought and I was on radar".
+- Its accuracy overall was fine: 69% of 134 DMR rounds (his 58%). Where it aimed was the problem:
+  - With his shield up, its rounds at his head hit 84% (76) and at its "chest" point 44% (66); the chest under 6 u hit 23% (31, over his two 1v1s).
+  - The head is his live head bone. The chest is 0.35 u over his feet, Halo CE's height: his hips on a Reach Spartan.
+  - Noble's shot book says the head in every range band (72-86% against 48-62%), so the chest did not come from it.
+- The cause: its part flipped head / chest 21-38 times a minute of fighting, in every game today and for Noble too, and each flip reset its aim. The head's shot line (`Bot.line_clear`, `point_los` "shot") was judged on the 0.25 u grid, where its sight now reads Forge pieces exactly.
+  - Of its 69 chest presses: 17 had the chest truly behind a piece's edge and the head clear (24% hit); 38 had both clear (55% hit).
+  - Its camera height, measured from the owner's own crosshair (7,120 samples), is 0.620 u, the eye height the brain uses: not the cause.
+- `brain/terrain.py`: `EXACT_MODES` ("see", "shot_exact"). The gun's own line in `Bot.line_clear` uses "shot_exact": a "shot" line on the grid (glass and bullet-proof shields still stop it) whose pieces are judged by their faces. Grenade arcs and aircraft keep the grid. Every bot.
+- `brain/experimental.py`:
+  - `head_first`: with a precision gun's direct fire, the head whenever its line to it is clear, not Noble's learned or tried part. A part gone dry (`Bot.dry_part`) keeps its flip to the chest.
+  - `close_dot_look`: a radar dot within 6 u that `Bot.radar_threat` would watch round a corner, down a way or at a spot is watched straight on, at head height.
+  - The trace: in its cover holds with him within 6 u it watched "way" and looked 30 deg or more off him half the time, 94-134 deg at 3 u. It was within 30 deg of him in 214 of 262 holds overall.
+- `brain/bot.py`: the two `shot_exact` calls in `line_clear`, the `head_first` hook after `noble.part`, and in `radar_threat` the guesses kept per dot and the `close_dot_look` hook.
+- Validation:
+  - New `tools/test_experimental_aim.py` (8 tests). `tools/test_terrain_exact_sight.py` gains 3 (the gun's line past the wall's end; through the wall and the level's wall; glass still stops a round, sight passes it).
+  - `tools/test_demon_fire.py` and `tools/test_h4_head_aim.py`: their test terrains read the gun's line by its new mode name ("shot_exact" as "shot"). Their checks are as they were.
+  - `test_experimental_*` (43), `test_demon_*` (254), `test_noble_*` (118), `test_terrain_exact_sight` (10) and `test_piece_*` (10) pass.
+  - The full suite: 2220 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Experimental change 6: one shot, out of his sight, 2026-12-03
 
 - From the owner's Experimental vs Noble 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-201936`, 6.5 minutes, the first with exact-shape sight). He was on Experimental's team in no kill. The owner: "the experimental got fetty wapped that game, Also theyre still just pushing when weak".

@@ -71,6 +71,15 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    off, a budgeted search; else away from him), over every other goal, no fight and no hunt, still shooting him on the way (a
    retreat with a man in view fights: Bot.act); kept while he sees it, until OUT_SHIELD or OUT_MAX_S; out of his sight
    Bot.demon_recharge holds it to a full shield (5.). At arm's length (melee_r + OUT_MELEE_PAD) it swings instead.
+
+7. Head first; a near dot straight on (Dec 3, from his 1v1 against it on Asylum, logs/trace_reach_forge_halo_20261203-
+   205234, his 11-6: "see what is causing the bot to miss even when im standing still"). With his shield up its
+   rounds at his head hit 84% (76), at its chest point 44% (66; 23% of 31 under 6 u over his two 1v1s): the chest is
+   0.35 u over his feet, Halo CE's height, his hips on a Reach Spartan; the head his live head bone. Its part flipped
+   21-38 times a minute of fighting (every game today, Noble's too), each flip resetting its aim: the head's shot line
+   read blocked on the grid where its sight read clear (Terrain EXACT_MODES now has the gun's own line, every bot).
+   head_first: the head whenever its line to it is clear (a part gone dry keeps its flip). close_dot_look: a dot
+   within NEAR_DOT_R out of sight is watched straight on, not round its corner.
 """
 import json
 import os
@@ -94,6 +103,8 @@ OUT_MAX_S = 4.0                     # s: 6. the longest one back-out
 OUT_KEEP_S = 1.5                    # s: 6. a spot is kept this long while he has no line to it
 OUT_MELEE_PAD = 0.5                 # u: 6. within melee_r + this of him it swings (the fight's own rules)
 OUT_AWAY = 4.0                      # u: 6. no spot out of his sight: a walk this far straight away from him
+NEAR_DOT_R = 6.0                    # u: 7. a dot this near and out of sight: watched straight on (close_dot_look)
+NEAR_DOT_H = 0.6                    # u: ... at his head's height over where it guesses his feet are
 FALL_HAZARD_R = 1.4                 # u: a route goes round a drop point by this much
 FALL_GOAL_R = 3.0                   # u: no goal this near a drop point or the edge it went off
 FALL_Z = 2.0                        # u: ... on about its floor
@@ -366,3 +377,26 @@ def one_shot_out(bot, now, me, snap, scores, seen, one_shot, melee_r, floor_scor
     bot.recharge_until = max(getattr(bot, "recharge_until", 0.0), now + 5.0)
     bot.note(f"experimental: one shot ({me.shield:.2f}), out of his sight")
     return True
+
+
+def head_first(bot, now, tid, head, head_clear):
+    """7. Experimental, a precision gun's direct fire: the head whenever its line to the head is clear, not Noble's
+    learned or tried part (noble.part: its explore). A part gone dry (Bot.dry_part: presses at the head with no hit for
+    PART_DRY_S) keeps its PART_FLIP_S on the chest. Every other bot: head as given."""
+    if not profiles.fixed_experimental(bot.p) or not head_clear:
+        return head
+    flip = getattr(bot, "part_flip", None)
+    if flip is not None and flip[0] == tid and now < flip[2] and not flip[1]:
+        return head
+    return True
+
+
+def close_dot_look(bot, me, how, d, guess):
+    """7. Experimental: a radar dot within NEAR_DOT_R that Bot.radar_threat would watch round a corner, down a way or at a
+    spot is watched straight on instead: where it guesses he is, at his head's height. (His 1v1, 20261203-205234: "When
+    I chased it while it was regenerating It wasnt looking in my direction even though we had just fought and I was on
+    radar". In its cover holds with him within 6 u it watched "way" and looked 30 deg or more off him half the time,
+    94-134 deg at 3 u; within 30 deg of him in 214 of 262 holds overall.) None: as Bot.radar_threat chose."""
+    if not profiles.fixed_experimental(bot.p) or guess is None or how == "open" or d >= NEAR_DOT_R:
+        return None
+    return Vec(guess.x, guess.y, guess.z + NEAR_DOT_H)

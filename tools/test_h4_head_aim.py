@@ -115,7 +115,7 @@ class H4HeadAimTests(unittest.TestCase):
         terrain=Terrain();bot.T=lambda:terrain
         bot.per.clear_at[1]=0;bot.per.target_parts={1:(False,True)}
         self.assertTrue(bot.line_clear(0,me,1,snap,head=True))
-        self.assertEqual(calls[-1],(me.view_pos,target.head_pos,'shot'))
+        self.assertEqual(calls[-1],(me.view_pos,target.head_pos,'shot_exact'))  # (Dec 3: the gun's own line)
         terrain.allowed=False
         self.assertFalse(bot.line_clear(0,me,1,snap,head=True))
 
