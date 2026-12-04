@@ -84,18 +84,12 @@ class RuleTests(unittest.TestCase):
         self.assertGreaterEqual(b.last_odds, botmod.ODDS_BREAK)
         self.assertFalse([k for k in scores if k[0] == "retreat"])
 
-    def test_change_3_breaks_off_down_to_4_u(self):
-        # (Dec 3, change 3: at 4-8 u fighting a losing trade out died 8 of 10 times over the day's two games)
+    def test_change_3_undone_it_fights_it_out_within_8_u(self):
+        # (Dec 3: change 3, breaking off down to 4 u, died 4 of 5 break-offs in the owner's third game: undone)
         b, scores = self.run_rule("experimental", x=-6.0)
-        self.assertEqual([v for k, v in scores.items() if k[0] == "retreat"], [ODDS_BREAK_SCORE])
-        b, scores = self.run_rule("experimental", x=-3.0)       # within EXP_BREAK_CLOSE_R: fought out
         self.assertFalse([k for k in scores if k[0] == "retreat"])
         self.assertTrue(any("fight it out" in n for n in b.notes))
-
-    def test_everyone_else_keeps_8_u(self):
-        self.assertEqual(X.break_close_r(B("experimental"), botmod.BREAK_CLOSE_R), X.EXP_BREAK_CLOSE_R)
-        for tier in ("noble", "demon", "mythic", "top"):
-            self.assertEqual(X.break_close_r(B(tier), botmod.BREAK_CLOSE_R), 8.0)
+        self.assertFalse(hasattr(X, "break_close_r"))
 
     def test_no_chase_of_a_full_equal_out_of_sight(self):
         b, me = bot("experimental")
@@ -113,7 +107,27 @@ class HookTests(unittest.TestCase):
     def test_bot_reads_it(self):
         src = (ROOT / "brain" / "bot.py").read_text(encoding="utf-8")
         self.assertIn("return experimental.enemy_acc(s, prof, odds_model.acc_of(e, prof, s.game), s.game)", src)
-        self.assertIn("elif close <= experimental.break_close_r(s, BREAK_CLOSE_R):", src)
+        self.assertIn("            elif close <= BREAK_CLOSE_R:", src)
+        self.assertIn("or not st[\"spots\"] or experimental.spots_off(s)", src)
+
+
+class SpotTests(unittest.TestCase):
+    """4. No spot walks for Experimental (Bot.noble_spot)."""
+
+    def test_only_experimental(self):
+        self.assertTrue(X.spots_off(B("experimental")))
+        for tier in ("noble", "demon", "mythic", "top"):
+            self.assertFalse(X.spots_off(B(tier)))
+
+    def test_no_spot_taken_with_a_hunt_on_top(self):
+        b, me = bot("experimental")
+        me.shield = 1.0
+        b.noble_hold = {"spot": Vec(1.0, 1.0, 0.0)}
+        b.lore = lambda: (_ for _ in ()).throw(AssertionError("the map memory is not read"))
+        scores = {("hunt", Vec(-10.0, 0.0, 0.0)): 3.2}
+        b.noble_spot(50.0, me, Snapshot(50.0, [me], mode="slayer"), scores, [])
+        self.assertEqual(scores, {("hunt", Vec(-10.0, 0.0, 0.0)): 3.2})
+        self.assertIsNone(b.noble_hold)
 
 
 if __name__ == "__main__":

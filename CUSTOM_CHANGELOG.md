@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Experimental change 4: no spot walks; change 3 undone, 2026-12-03
+
+- From the owner's third Experimental vs Noble 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-184149`, 15 minutes). He was in it but in no kill.
+  - Noble won 27-22: Experimental 22 kills, 27 deaths (K/D 0.81); Noble 1.23. No falls.
+  - New for Experimental: "never saw him" in 22% of its deaths (6) and "started hurt" in 11% (3). Noble had 0% of both.
+  - Change 3 broke off at 4-8 u 5 times and died 4. Noble followed it to cover, as the Halo 4 replay behind `BREAK_CLOSE_R` had said. Over the three games, backing off there died 5 of 8 and fighting on 8 of 11.
+- The cause of most deaths: Noble's winning-spot rule (`Bot.noble_spot`, `noble.spot_for`). With nobody in view and a hunt its top choice, the bot walks to a cell of the map memory with a line onto where the man is, and it arrived in his sight on the move.
+  - Measure: the first sight of the other bot after 3 s or more unseen, right after such a walk (its last 1.5 s), against every other first sight; what came in the next 5 s.
+  - Experimental, over the day's three games: died 50 of 120 (42%) against 17 of 96 (18%); killed 31% against 30%.
+  - Noble: died 38% against 23%.
+- The owner: "Do both". Experimental takes no such spot (`brain/experimental.py` `spots_off`, one hook in `Bot.noble_spot`). Change 3 is undone: `Bot.BREAK_CLOSE_R` (8 u) again, `break_close_r` removed. Noble keeps its spots.
+- He asked to have it shoot while retreating. It already does: a retreat with a man in view runs `Bot.fight`'s aim and trigger while it walks (`Bot.act`). Over the three games, with Noble in view, it pressed the trigger 2.0 times a second retreating against 2.57 fighting. The gap is mostly from walking out of his line of sight into cover. No change.
+- Validation:
+  - `tools/test_experimental_pace.py`: change 3's two tests are replaced by one (it fights it out at 6 u again), plus `SpotTests` (2: only Experimental; with a hunt on top it takes no spot and never reads the map memory).
+  - `test_experimental_*` (22), `test_demon_*` (254), `test_noble_*` (118), `test_mythic_*` (7), `test_reach_team_demon` (17), `test_squad_styles` (17) and `test_take_space` (17) pass.
+- Untested in game.
+
 ### Experimental change 3: breaks off a losing trade down to 4 u, 2026-12-03
 
 - From the owner's second Experimental vs Noble 1v1 on Asylum, with Packhunter off (`logs/trace_reach_forge_halo_20261203-165740`). He was in it but in no kill, and ended it at 22 minutes.

@@ -30,8 +30,18 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    (14-19; at 6-9 u 4-8, hit first in 7 of those 8 deaths). The odds break-off is skipped with an aware man within
    BREAK_CLOSE_R (8 u, from Halo 4 Demons against people, Nov 9). Over both of the day's Experimental vs Noble games,
    the moments a bot was losing by the odds at an equal's pace: at 4-8 u fighting on died 8 of 10 times, backing off 1
-   of 3; under 4 u fighting on died 3 of 3. Experimental fights it out only within EXP_BREAK_CLOSE_R; the rest of the
-   rule (losing, cover it reaches in time) as before.
+   of 3; under 4 u fighting on died 3 of 3. Experimental fought it out only within 4 u. UNDONE with 4 (the owner's
+   choice): in his third game it broke off at 4-8 u 5 times and died 4 (Noble followed it, as the 8 u rule's Halo 4
+   replay had said); over the three games backing off there died 5 of 8, fighting on 8 of 11. Bot.BREAK_CLOSE_R again.
+
+4. No spot walks (Dec 3, from his third Experimental vs Noble 1v1 on Asylum, logs/trace_reach_forge_halo_20261203-
+   184149, Noble 27-22, him in it but in no kill). Noble's winning-spot rule (Bot.noble_spot, brain/noble.py
+   spot_for: with nobody in view and a hunt its top choice, it walks to a cell of the layout's map memory with a line
+   onto where he is) walked it into his sight on the move. The first sight of the other bot after 3 s or more unseen,
+   right after such a walk (its last 1.5 s), against every other first sight, what came in the next 5 s, over the
+   day's three games: Experimental died 50 of 120 (42%) against 17 of 96 (18%), and killed 31% against 30%; Noble died
+   38% against 23%. Experimental takes no such spot (spots_off): its hunt, hold or patrol as the rest of its rules
+   choose. Noble keeps them.
 """
 import json
 import os
@@ -44,7 +54,6 @@ STORE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 FALLS_FILE = "experimental_falls.json"
 SAVE = True                         # (tests: False)
 
-EXP_BREAK_CLOSE_R = 4.0             # u: 3. an aware man this near: it fights it out (Bot BREAK_CLOSE_R 8)
 FALL_HAZARD_R = 1.4                 # u: a route goes round a drop point by this much
 FALL_GOAL_R = 3.0                   # u: no goal this near a drop point or the edge it went off
 FALL_Z = 2.0                        # u: ... on about its floor
@@ -212,7 +221,6 @@ def enemy_acc(bot, prof, acc, game):
     return odds.OWN_ACC.get(getattr(prof, "label", None) or getattr(prof, "tier", None), acc)
 
 
-def break_close_r(bot, default):
-    """3. Experimental: the range within which a losing fight is fought out, not broken off (EXP_BREAK_CLOSE_R); default
-    (Bot.BREAK_CLOSE_R) for every other bot."""
-    return EXP_BREAK_CLOSE_R if profiles.fixed_experimental(bot.p) else default
+def spots_off(bot):
+    """4. Experimental takes none of Noble's winning spots (Bot.noble_spot); every other bot as its rules say."""
+    return profiles.fixed_experimental(bot.p)

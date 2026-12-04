@@ -3110,7 +3110,8 @@ class Bot:
         tune's spot_hold_s once there, then the hunt goes on. Live Nov 20 (game 2, C2IR at 61 s): it walked at a radar
         dot 7.5 u off and was shot first from where the Demon held. Not in a vehicle, carrying, Race or Infection."""
         st = noble.tune(getattr(s, "game", None)) if profiles.fixed_noble(s.p) else None
-        if (st is None or not st["spots"] or seen or not scores or me.vehicle not in (None, -1) or me.has_flag
+        if (st is None or not st["spots"] or experimental.spots_off(s)   # (custom, Dec 3: Experimental, none)
+                or seen or not scores or me.vehicle not in (None, -1) or me.has_flag
                 or snap.mode in ("race", "infection")):
             s.noble_hold = None
             return
@@ -12273,7 +12274,7 @@ class Bot:
         if losing and (aware or getattr(s.per, "attacker_id", None) in dict(th)):
             if slayer and s.trades([t for _, t in th]):
                 s.note(f"odds {o:.2f}: losing, but a kill first: trade")
-            elif close <= experimental.break_close_r(s, BREAK_CLOSE_R):   # (custom, Dec 3: Experimental's own)
+            elif close <= BREAK_CLOSE_R:
                 # (custom, Nov 9: a man on it this close follows it to any cover: it fights it out. BREAK_CLOSE_R)
                 s.note(f"odds {o:.2f}: he is on me at {close:.1f} u: fight it out")
             else:
