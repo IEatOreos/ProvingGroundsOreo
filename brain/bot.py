@@ -1003,6 +1003,8 @@ STRAFE_JUMP = 0.187   # chance of a jump at each strafe change in a fight (times
 STRAFE_PAUSE = 0.25   # chance of a 0.2-0.4 s stop at a juke's turn (0.40 and 0.25-0.5 s from: live Spire
                       # fight strafe 0.90 u/s to the player's 0.70, then Forge World 0.55 to his
                       # 0.89)
+KILL_CROUCH_ROLL_S = 0.5   # (custom, Dec 4) Reach: s between the crouch-at-the-kill rolls (each a crouchy * 0.5 chance
+                           # of a 0.3-0.6 s crouch; the roll every tick flickered: Bot fight, maps/_inputs/reach.json "crouch")
 HOP_RATE = 0.306      # hops a second while running out of a fight (times jump skill and 0.5 + jumpiness; 0.15 before: Legendary 1.9 jumps a minute to the player's 3.8, 0.24 to, 0.36 to)
 PLANT = 0.4           # share of fights a bot plants its feet for the long shots (past 10 u, precision guns 14; 0.5, 8 and 12 before; 0.3 to: strafe 0.88-1.02 u/s to the player's 0.70)
 AIR_HIGH, AIR_LOW = 9.0, 2.5   # aircraft over the ground: travelling in painted high air, attack runs in painted low air
@@ -10335,7 +10337,17 @@ class Bot:
                 act.grenade = True
                 s.grenade_ready_at = now + s.rng.uniform(3, 7)
                 s.notes.append("grenade: flush him out")
-        if head and on and not h4 and s.rng.random() < s.p.crouchy * 0.5:
+        if head and on and not h4 and s.game == "reach":
+            # (custom, Dec 4) Reach: one roll a KILL_CROUCH_ROLL_S, a crouch held 0.3-0.6 s (crouch_until). The roll
+            # every tick below was a crouch of one tick at a time (median 0.03 s, 63% of fight crouches one trace
+            # row, last 60 Reach traces), which never showed till Reach's crouch was decoded (maps/_inputs/reach.json
+            # "crouch"); the owner: crouch for every bot, the flicker fixed first
+            if now >= getattr(s, "kill_crouch_at", 0.0):
+                s.kill_crouch_at = now + KILL_CROUCH_ROLL_S
+                if s.rng.random() < s.p.crouchy * 0.5:
+                    s.crouch_until = now + s.rng.uniform(0.3, 0.6)
+                    act.crouch = True
+        elif head and on and not h4 and s.rng.random() < s.p.crouchy * 0.5:
             act.crouch = True      # crouch at the kill (not Halo 4 Demon: the view drops 0.18 u under its locked shot)
         if (not fixed_high and s.grenades_allowed() and now - s.engaged_since < 0.6 and 4 < d < 25 and now >= s.grenade_ready_at and nade_ok
                 and getattr(s, "nade_open", False)):   # a Regular "forgets to throw grenades" (guide 01 s9): by tactics

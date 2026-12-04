@@ -92,5 +92,13 @@
    "press": false,
    "how": "decoded live 2026-12-02 (tools/boost_capture.py with the Banshee's own place / nose / up, logs/boost_capture_reach_20261202-160108, the owner's controller, Forge World): all 96 of his Banshee trick presses (the jump button in a vehicle; never on foot, where jump is +0x08 bit 1) set +0x08 bit 20 (0x100000) for 0.07-0.17 s (median 0.12), +0x08 bit 30 following a few ticks in (the trick under way, not sent). With the stick forward a backflip (75: the nose up past 73-88 deg, upside down 0.5-1.0 s in, the same heading after 1.5 s), sideways a roll (about 14: upside down 0-0.5 s, the nose level). Not yet checked from a bot: Bot.power_shot / Bot.retreat_flip are the first to send it"
   }
+ ],
+ "crouch": [
+  {
+   "off": 8,
+   "mask": 1,
+   "press": false,
+   "how": "decoded live 2026-12-04 (tools/crouch_capture.py, logs/crouch_capture_20261204-163553, the owner's controller, a Reach match on Forge World, 28 s): his ~30 crouch presses (taps of 0.1-0.6 s and one 6.6 s hold, standing and walking) set +0x08 bit 0 (0x1) alone, on 615 of 1656 ticks; nothing else at +0x08 or +0x40 came on with it (+0x28 bit 8 rose once at 23.3 s, after the crouches, and stayed: no crouch tick had it). As Halo 3's (+0x08 bit 0, maps/_inputs/h3.json) and Halo 4's (native/h4f.cpp). Held, not a press: native/reach.cpp writes +0x08 itself every tick (jump, fire), the table sets the bit from HB_BTN_CROUCH after it (hb_apply_buttons), so no botcore build. Before: no crouch entry, and no Reach bot ever crouched (the owner, Experimental's runner: \"never once crouched\"; its brain pressed crouch on 75-90% of its rows). Every tier's crouch on (the owner, Dec 4: all bots, the flicker fixed first: tools/live_bots.py steady_crouch, brain/bot.py KILL_CROUCH_ROLL_S). Live check pending: a bot seen crouching"
+  }
  ]
 }

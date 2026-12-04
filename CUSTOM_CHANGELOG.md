@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Reach bots crouch: decoded live, every tier, no flicker, 2026-12-04
+
+- The owner, hunting Experimental's runner: "the bot never once crouched" (bots crouch in Halo 4). Its brain pressed crouch on 75-90% of its rows, but no Reach bot's crouch ever reached the game. `native/reach.cpp` writes jump, fire and use itself, and `maps/_inputs/reach.json` had no "crouch" entry.
+- New `tools/crouch_capture.py` (read-only, like `tools/reload_capture.py`): player 0's raw action each tick and his place, then a summary of the bits he pressed.
+- Decoded live (`logs/crouch_capture_20261204-163553`, the owner's controller, 28 s): about 30 crouch presses set **+0x08 bit 0 alone**, as in Halo 3 and Halo 4. Nothing else at +0x08 or +0x40 came with it.
+  - The summary's first ranking put the stick floats first. It now leaves the float and bookkeeping words out, and bits on the whole capture.
+- `maps/_inputs/reach.json` "crouch": +0x08 mask 1, held. The decoded table sets it after `reach.cpp` writes +0x08 (`hb_apply_buttons`), so **no botcore build** is needed.
+- `tools/live_bots.py`: "reach" added to `BOT_CROUCH`, so the brain knows a crouching bot's eye is lower (`core.eye`).
+- How often each tier pressed crouch before (last 60 Reach traces, Nov 28 - Dec 4): Experimental 12.2% of its rows, Noble 7.2%, Mythic 5.7%, Demon 5.3%, Blind 3.1%, Tactician 3.0%, Legendary 2.7%, Strong 0.8%, Average 0.5%, Novice 0%.
+  - Most presses lasted one think (median 0.03 s): 63% under fight, 48% under retreat, 58% under item.
+  - The owner chose crouch for every bot, with the flicker fixed first.
+- Flicker fixes, Reach only:
+  - `tools/live_bots.py` `steady_crouch`: a bot's crouch changes only after 2 thinks wanting it, and stays down at least 0.3 s.
+  - `brain/bot.py` crouch at the kill: one roll every 0.5 s (`KILL_CROUCH_ROLL_S`) for a crouch held 0.3-0.6 s, instead of a roll every tick. Other games are unchanged.
+  - Replaying the 60 traces through `steady_crouch`: about the same share of time crouched (Experimental 12.5% to 13.0%, Demon 5.2% to 5.7%), in crouches of 0.31-0.39 s median, 3-5 times fewer.
+- Validation:
+  - `tools/test_crouch_capture.py` (4 tests) and `tools/test_steady_crouch.py` (5 tests) pass.
+- Untested in game: a bot seen crouching, and whether Demon's and Legendary's protected head shots still land while crouched at the kill.
+
 ### Experimental runner, version 3: it runs in his sight, and learns its deaths, 2026-12-04
 
 - The second hunted game (`logs/trace_reach_forge_halo_20261204-163129`): 10 deaths in under 4 minutes, lives 6-33 s, 4 of them his grenades. The owner: "It never actively ran".

@@ -290,8 +290,27 @@ def speed_note(pass_ms, now, warn=None):
 
 
 # the games where a bot's crouch press reaches the game (CE: botcore UC_CROUCH; Halo 3: maps/_inputs/h3.json "crouch";
-# Halo 4: h4f.cpp action +0x08 bit 0); in Reach, Halo 2 and H2A it is not decoded, so their bots always stand
-BOT_CROUCH = ("ce", "h3", "h4")
+# Halo 4: h4f.cpp action +0x08 bit 0; Reach: maps/_inputs/reach.json "crouch", +0x08 bit 0, decoded live Dec 4); in
+# Halo 2 and H2A it is not decoded, so their bots always stand
+BOT_CROUCH = ("ce", "h3", "h4", "reach")
+# (custom, Dec 4) Reach's bots crouch for real now (the owner: every bot, "fix flicker first"): their crouch changes only
+# once the brain has wanted the change STEADY_THINKS thinks running, and a crouch is held STEADY_HOLD_S at least. Half
+# or more of the brain's crouch presses were one think long under every goal (fight 63%, retreat 48%, item 58%, last
+# 60 Reach traces Nov 28 - Dec 4: crouch cells' and cover's edges, the kill's roll), never seen in Reach till now
+STEADY_GAMES, STEADY_THINKS, STEADY_HOLD_S = ("reach",), 2, 0.3
+
+
+def steady_crouch(st, now, want):
+    """A bot's crouch this think from what its brain wants (st: its own state dict, kept between thinks): it changes
+    after STEADY_THINKS thinks wanting the change, and stays down STEADY_HOLD_S at least once down."""
+    on = st.get("on", False)
+    if want == on:
+        st["n"] = 0
+        return on
+    st["n"] = st.get("n", 0) + 1
+    if st["n"] >= STEADY_THINKS and (not on or now - st.get("since", now) >= STEADY_HOLD_S):
+        st.update(on=want, since=now, n=0)
+    return st.get("on", False)
 
 
 def horn_call(now, players, vehicles, person, horn):
@@ -1397,6 +1416,8 @@ def main():
         """(custom, Nov 23) A bot's think done: its timing, its trace lines, its reports, its command to the game. In the
         players' order, on this thread (the think threads' writes held back till here: brain/threads.py)."""
         PERF["think"][index] = max(PERF["think"].get(index, 0.0), th)      # (custom, Nov 22: each bot's think, ms)
+        if o.game in STEADY_GAMES:                  # (custom, Dec 4) Reach: no one-think crouches (steady_crouch)
+            a.crouch = steady_crouch(crouch_steady.setdefault(index, {}), now, bool(a.crouch))
         PERF["think_pass"] += th
         if trace:
             g = b.goal
@@ -1488,6 +1509,7 @@ def main():
         print(f"crouch key not read: {type(e).__name__}: {e}", flush=True)
         crouch_now = lambda: False                   # noqa: E731
     crouch_cmd = {}                                  # bot index -> its last command crouched
+    crouch_steady = {}                               # bot index -> its steady_crouch state (Reach)
     # (custom, Nov 18) the bots' own grenade throws, followed to learn the game's grenade physics for the solved
     # throws (brain/nade.py: user/grenade_flights.json; only where the game's objects are read)
     nade_watch = nade.FlightWatch(o.game) if hasattr(live, "objects") else None
