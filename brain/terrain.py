@@ -25,6 +25,8 @@ def air_safes(safes):
 NO_FLOOR_H = 1.5  # u: (custom, Nov 23) a shooter this far over the floor under it stands on none (_ray: a pilot's line down)
 RAY_MAX = 1000.0  # u: no line of sight longer than this (_ray: its samples grow with its length)
 LIP_R = 3.0           # u: from the eye, a wall's top step's upper half is rounding, not its cover's lip (_ray)
+PIECE_INDEX_U = 2.0  # u: (custom, Dec 3) the squares the pieces' faces are indexed by (Terrain._pieces_near)
+PIECE_END_U = 0.05   # u: (custom, Dec 3) a sight line's ends (the bodies) are not judged by the pieces' faces (_ray)
 PIECE_TOP_EPS = 0.03  # u: a line this far over a placed piece's real wall top passes it (_ray; its faces' samples stop
                       # just short of their edges)
 WAIST = 0.30     # a handrail's height over the feet (the waist ray of clearance; drops through a rail: _build_nav)
@@ -614,6 +616,8 @@ class Terrain:
         s._add_floor(extra_floor)
         s.slope = None            # (L, h, w) a ramp floor's slope, rise over run (add_faces); None: no ramps placed
         s.piece = None            # (L, h, w) the floor level is a placed piece's (add_faces); None: none placed
+        s.piece_tris = None       # (custom, Dec 3) (T, 3, 3) placed pieces' exact faces, world space (_pieces_block)
+        s.box_walls = None        # (custom, Dec 3) the wall bits placed solid boxes stamped (add_blocks; _base_walls)
         s.blocks = s.add_blocks(blocks)
         # (upstream 0.3.0, build 20261114-1215) people's walk round spawn points and teleporter pads / exits as floor.
         # (custom, Nov 24) After the layout's pieces, not before as his: a Forge layout's pieces are its floor, and
@@ -718,6 +722,12 @@ class Terrain:
                 continue
             jj, ii, bb = jj[inside], ii[inside], bb[inside]
             np.bitwise_or.at(s.walls, (jj, ii, bb >> 6), np.left_shift(np.uint64(1), (bb & 63).astype(np.uint64)))
+            if getattr(s, "box_walls", None) is None or s.box_walls.shape != s.walls.shape:   # (custom, Dec 3: _base_walls)
+                bw = np.zeros_like(s.walls)
+                if getattr(s, "box_walls", None) is not None:
+                    bw[..., :s.box_walls.shape[-1]] = s.box_walls
+                s.box_walls = bw
+            np.bitwise_or.at(s.box_walls, (jj, ii, bb >> 6), np.left_shift(np.uint64(1), (bb & 63).astype(np.uint64)))
             cells += len(np.unique(jj * s.w + ii))
         return cells
 
@@ -750,6 +760,7 @@ class Terrain:
         if not tri:
             return kinds
         tri, nz, tan, who = np.concatenate(tri), np.concatenate(nzs), np.concatenate(tans), np.concatenate(who)
+        s._keep_piece_tris(tri)                       # (custom, Dec 3: every face, exactly, for sight lines)
         s._face_walls(tri[nz < WALK_NZ])
         # every face not upright, seen from above: the cells under it and its height there
         flat = np.nonzero(np.abs(nz) > 1e-3)[0]
@@ -1525,6 +1536,116 @@ class Terrain:
         cross[:L, 1:] |= P & near & ((zs[:-1] - before) * (zs[1:] - cur) < 0)
 
     def _ray(s, a, b, part, mode=None, *, source_height=EYE):
+        """_ray_grid's line; for sight (mode "see") the placed pieces judged by their exact faces, not their grid cells.
+        (Custom, Dec 3, the owner's Asylum 1v1 against Experimental, logs/trace_reach_forge_halo_20261203-193037: "I can
+        see its head and hes aiming in my general direction". On a head glitch over a Forge edge, top of the sniper ramp
+        or the walkways over rock spawn, he hit it 22 times before it saw him; every line to his body read blocked on
+        the grid, its 0.25 u cells and wall bins rounding the pieces' edges out, and 13 of 19 tested were clear to his
+        head past the pieces' own faces (Forge doors, the circle ramp, rocks, a bridge). Each earlier patch here (piece
+        tops, lips, slopes) fixed one edge of the rounding.) A sight line the grid blocks is clear when the level alone
+        is (_ray_grid level_only: the level's own walls, solid boxes, floors that are no piece's) and it crosses no
+        piece's face (_pieces_block). Moves, reach, cover and shots keep the grid."""
+        ok = s._ray_grid(a, b, part, mode, source_height=source_height)
+        if ok or mode != "see" or getattr(s, "piece_tris", None) is None:
+            return ok
+        if not s._ray_grid(a, b, part, mode, source_height=source_height, level_only=True):
+            return False
+        return not s._pieces_block((a.x, a.y, a.z + source_height), (b.x, b.y, b.z + part))
+
+    def _keep_piece_tris(s, tri):
+        """(custom, Dec 3) Keep the placed pieces' faces (T, 3, 3), world space, with their bounds and edges."""
+        tri = np.asarray(tri, np.float64)
+        old = getattr(s, "piece_tris", None)
+        s.piece_tris = tri if old is None else np.concatenate([old, tri])
+        s.piece_tri_lo, s.piece_tri_hi = s.piece_tris.min(1), s.piece_tris.max(1)
+        s.piece_e1 = s.piece_tris[:, 1] - s.piece_tris[:, 0]
+        s.piece_e2 = s.piece_tris[:, 2] - s.piece_tris[:, 0]
+        # an index by PIECE_INDEX_U squares of the map: every square each face's bounds overlap (_pieces_near)
+        c0 = np.floor(s.piece_tri_lo[:, :2] / PIECE_INDEX_U).astype(np.int64)
+        c1 = np.floor(s.piece_tri_hi[:, :2] / PIECE_INDEX_U).astype(np.int64)
+        nx, ny = c1[:, 0] - c0[:, 0] + 1, c1[:, 1] - c0[:, 1] + 1
+        cnt = nx * ny
+        ids = np.repeat(np.arange(len(cnt)), cnt)
+        off = np.arange(int(cnt.sum())) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+        gx = c0[ids, 0] + off % nx[ids]
+        gy = c0[ids, 1] + off // nx[ids]
+        key = gx * 1000003 + gy
+        order = np.argsort(key, kind="stable")
+        s.piece_idx_key, s.piece_idx_tri = key[order], ids[order]
+
+    def _pieces_block(s, p, q):
+        """(custom, Dec 3) Does the segment p-q (world points) pass through a placed piece's face (piece_tris)? Its
+        ends' own PIECE_END_U are left out (the bodies at them); a line on a face's edge counts as through it."""
+        T = getattr(s, "piece_tris", None)
+        if T is None or not len(T):
+            return False
+        p, q = np.asarray(p, np.float64), np.asarray(q, np.float64)
+        lo, hi = np.minimum(p, q) - 1e-6, np.maximum(p, q) + 1e-6
+        k = s._pieces_near(p, q)
+        k = k[((s.piece_tri_hi[k] >= lo) & (s.piece_tri_lo[k] <= hi)).all(1)]
+        if not len(k):
+            return False
+        d = q - p
+        L = float(np.linalg.norm(d))
+        if L < 1e-9:
+            return False
+        e1, e2, sv = s.piece_e1[k], s.piece_e2[k], p - T[k, 0]
+        pv = np.stack([d[1] * e2[:, 2] - d[2] * e2[:, 1], d[2] * e2[:, 0] - d[0] * e2[:, 2],
+                       d[0] * e2[:, 1] - d[1] * e2[:, 0]], 1)                         # d x e2
+        det = (e1 * pv).sum(1)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        u = (sv * pv).sum(1) * inv
+        qv = np.stack([sv[:, 1] * e1[:, 2] - sv[:, 2] * e1[:, 1], sv[:, 2] * e1[:, 0] - sv[:, 0] * e1[:, 2],
+                       sv[:, 0] * e1[:, 1] - sv[:, 1] * e1[:, 0]], 1)                 # sv x e1
+        v = (qv @ d) * inv
+        t = (qv * e2).sum(1) * inv
+        end = PIECE_END_U / L
+        return bool((ok & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1.0 + 1e-9) & (t > end) & (t < 1.0 - end)).any())
+
+    def _pieces_near(s, p, q):
+        """(custom, Dec 3) The faces indexed in every PIECE_INDEX_U square the segment p-q passes over (each face is
+        in every square its bounds overlap, so one the segment meets is in the square it meets it in); a face may come
+        more than once. Samples half a square apart step at most one square on each axis: a step on both adds the two
+        corner squares between, so a square the segment only cuts at its corner is in."""
+        key = getattr(s, "piece_idx_key", None)
+        if key is None:
+            return np.arange(len(s.piece_tris))
+        n = max(2, int(math.hypot(q[0] - p[0], q[1] - p[1]) / (PIECE_INDEX_U * 0.5)) + 2)
+        t = np.linspace(0.0, 1.0, n)
+        gx = np.floor((p[0] + t * (q[0] - p[0])) / PIECE_INDEX_U).astype(np.int64)
+        gy = np.floor((p[1] + t * (q[1] - p[1])) / PIECE_INDEX_U).astype(np.int64)
+        both = (gx[1:] != gx[:-1]) & (gy[1:] != gy[:-1])
+        gx = np.r_[gx, gx[:-1][both], gx[1:][both]]
+        gy = np.r_[gy, gy[1:][both], gy[:-1][both]]
+        want = np.unique(gx * 1000003 + gy)
+        a, b = np.searchsorted(key, want, "left"), np.searchsorted(key, want, "right")
+        cnt = b - a
+        m = cnt > 0
+        a, cnt = a[m], cnt[m]
+        if not len(a):
+            return np.zeros(0, np.int64)
+        off = np.arange(int(cnt.sum())) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+        return s.piece_idx_tri[np.repeat(a, cnt) + off]
+
+    def _base_walls(s):
+        """(custom, Dec 3) The wall bits of the level itself and its solid boxes, no piece's faces (_ray level_only)."""
+        lv = getattr(s, "level_walls", None)
+        if lv is None:
+            return s.walls
+        key = (s.walls.shape, id(lv), id(getattr(s, "box_walls", None)))
+        c = getattr(s, "_base_w", None)
+        if c is None or c[0] != key:
+            out = np.zeros_like(s.walls)
+            out[..., :lv.shape[-1]] = lv[..., :out.shape[-1]]
+            bw = getattr(s, "box_walls", None)
+            if bw is not None:
+                k = min(bw.shape[-1], out.shape[-1])
+                out[..., :k] |= bw[..., :k]
+            c = s._base_w = (key, out)
+        return c[1]
+
+    def _ray_grid(s, a, b, part, mode=None, *, source_height=EYE, level_only=False):
         """Eye of a to height part of b over the real level: blocked by a steep face (wall bitmask)
         at the ray's height, by the ray crossing a floor level (a slab between storeys), or by the ray
         going under the lowest surface (inside a hill). Open air under overhangs stays open. mode "see" / "shot": the
@@ -1557,14 +1678,14 @@ class Terrain:
         lows = np.nan_to_num(s._ray_low()[j, i], nan=-1e3)
         if (zs < lows - 0.05).any():
             return False                             # through the ground
-        W = s.walls[j, i]
+        W = (s._base_walls() if level_only else s.walls)[j, i]   # (custom, Dec 3: level_only, _ray)
         clear = getattr(s, "see_clear" if mode == "see" else "shot_clear", None) if mode else None
         if clear is not None:
             W = W.copy()
             k = min(W.shape[-1], clear.shape[-1])    # (Forge pieces can add wall words after the kinds went in)
             W[:, :k] &= ~clear[j, i, :k]
         hit = s._wall_bit(W, zs)
-        top = getattr(s, "piece_top", None)
+        top = None if level_only else getattr(s, "piece_top", None)
         if top is not None and hit.any():
             # (custom, Nov 22, the owner: "If I can see any part of a spartan as long as its not through a glass wall, I
             # can shoot them") a piece's wall bin over the face's real top (0.25 u steps: up to a quarter unit too tall)
@@ -1596,10 +1717,13 @@ class Terrain:
         if hit.any():
             return False                             # a wall at the ray's height (windows and fences: set_wall_kinds)
         fl = s.floors[:, j, i]                       # (L, n) floor levels under the samples
+        if level_only and getattr(s, "piece", None) is not None:
+            fl = np.where(s.piece[:fl.shape[0], j, i], np.nan, fl)   # (custom, Dec 3: no piece's floor, _ray)
         z0, z1 = np.r_[za, zs[:-1]], zs
         with np.errstate(invalid="ignore"):
             cross = ((z0 - fl) * (z1 - fl) < 0) & np.isfinite(fl)
-            s._slides_under(cross, fl, j, i, zs, mode)
+            if not level_only:
+                s._slides_under(cross, fl, j, i, zs, mode)
             deck = getattr(s, "see_floor" if mode == "see" else "shot_floor", None) if mode else None
             if deck is not None and cross.any():     # a glass floor / grate deck it sees (shoots) through
                 lo, hi = deck[j, i, 0], deck[j, i, 1]

@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Sight lines judge Forge pieces by their exact shapes, 2026-12-03
+
+- From the owner's 1v1 against Experimental on Asylum (`logs/trace_reach_forge_halo_20261203-193037`, his 20-12): "I can see its head and hes aiming in my general direction". He was on a head glitch with the height on it: the top of the sniper ramp, or the walkways over rock spawn.
+- What it found:
+  - 22 of his 123 hits on Experimental came while it had not seen him. In every one, the bot's own sight test (`Perception.update`: chest and head, then Noble's body points) read every line to his body as blocked.
+  - All but one failed on the wall bits of the terrain's 0.25 u grid, which round a placed piece's faces out to whole cells and 0.25 u steps. A head glitch is a line skimming a piece's edge, which is the case that rounding gets wrong.
+  - Against the pieces' exact collision faces, 13 of 19 of those lines were clear to his head (Forge doors, the circle ramp, rocks, a bridge).
+  - The earlier patches here (piece tops, lips, slopes sliding under) each fixed one edge of that rounding.
+- `brain/terrain.py`:
+  - The terrain keeps every placed piece's faces as triangles (`piece_tris`, with an index by 2 u squares: `_pieces_near`, the exact squares a line crosses).
+  - Solid boxes' wall bits are kept apart (`box_walls`).
+  - `_ray` is now `_ray_grid` plus a check for sight (mode "see"): a line the grid blocks is clear when the level alone (its own walls, solid boxes, floors that are no piece's: `_ray_grid level_only`) is clear and the line crosses no piece face (`_pieces_block`, its ends' 0.05 u left out).
+  - Moves, reach, cover and shot lines keep the grid. Every bot gets it.
+- Replayed on his match:
+  - His 22 unseen hits: seen 18 (3 before). The 4 left are blocked by the level's own ground.
+  - Every 0.5 s of the match, the bot to him: lines clear 135 -> 217 of 897, newly blocked 0. The newly clear lines pass a median 0.2 u from a piece's corner (edge grazes).
+- Cost: a sight check (chest and head) 0.15 -> 0.50 ms median (0.87 ms at the 99th percentile). Only lines the grid blocks, to a man in a bot's view, pay it. The Dec 1 8v8 Asylum passes ran 18-32 ms median against the 100 ms budget; the traces' `perf` rows will show the real cost.
+- `terrain.py` is in the terrain cache's key, so the cached terrains rebuild. Asylum's was rebuilt after this commit (`tools/terrain_prebuild.py`).
+- Validation:
+  - New `tools/test_terrain_exact_sight.py` (7 tests):
+    - a line 0.04 u past a Forge wall's end, inside the cell the grid filled, is seen;
+    - the same line stays blocked for shots and without the faces;
+    - lines through the wall, the level's own wall there and a solid box there stay blocked;
+    - the index misses no face a line crosses (500 random lines against every face).
+  - The full suite: 2204 tests, the same 3 failures as before change 2, none in these rules.
+- Untested in game.
+
 ### Experimental change 5: lets him come; cover right after a hit, 2026-12-03
 
 - From the owner's fourth Experimental vs Noble 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-190546`, 15 minutes). He was in it with no kill; his one death was his own fall, left out.
