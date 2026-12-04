@@ -6086,6 +6086,7 @@ class Bot:
         s.take_space(now, me, snap, scores, seen)           # (custom, Nov 22: Demon / Noble: Take Space after a kill;
         #                                                     Nov 24: Flankers and Rushers but Easy, all match)
         experimental.dot_hold(s, now, me, snap, scores, seen, DEMON_FULL, PEEK_WAIT_SCORE, DEMON_STAND_R)   # (custom, Dec 3)
+        experimental.one_shot_out(s, now, me, snap, scores, seen, odds_model.ONE_SHOT, s.melee_r(), ODDS_BREAK_SCORE)
         s.flag_fight_scores(now, me, snap, scores)      # (custom, Nov 17: Reach carrier dying anyway: drop it and fight)
         s.power_commit(now, me, snap, scores, hit_recent)   # (custom, Nov 18: a power weapon run is finished)
         # what the bot weighed and why (tools/observer.py): the scores and the facts behind them

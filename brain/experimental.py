@@ -59,6 +59,18 @@ experimental's difficulty's brain"; he wants it to learn "as much survivability 
    found in its cover, 15: 8). It walked out in the first second after a hit, when Bot.demon_recharge leaves it to the
    usual rules (DEMON_RECHARGE_HIT 1 s): the fight's chase of a man gone out of sight, a hunt, its post. Experimental's
    hold starts after DEMON_RECHARGE_ARM out of sight alone (recharge_hit 0).
+
+6. One shot, out (Dec 3, from his Experimental vs Noble 1v1 on Asylum, logs/trace_reach_forge_halo_20261203-201936,
+   Noble 14-6, him on Experimental's team in no kill: "theyre still just pushing when weak"). Its shield gone with
+   Noble on it, within 25 u: it closed on him 4 times (died 4), stood and traded 6 (died 4), backed away once (died);
+   no kill in any of the 11, his shield gone too in 4 of them. Noble the same (3 pushes, 3 deaths). The odds break-off
+   never came: cover is taken only when it reaches it before his next round (at one shot about 0.4 s, 1 u), and within
+   BREAK_CLOSE_R it fights it out. One shot (its shield at odds.ONE_SHOT or under) with a man on it (in view, or his
+   round in the last OUT_HIT s), it walks out of his sight (the layout's nearest painted cover he has no line to,
+   Bot.lidar_cover: at all 11 moments there was some, 0.4-2.8 u off; else Bot.break_point's nearest walkable spot 1-6 u
+   off, a budgeted search; else away from him), over every other goal, no fight and no hunt, still shooting him on the way (a
+   retreat with a man in view fights: Bot.act); kept while he sees it, until OUT_SHIELD or OUT_MAX_S; out of his sight
+   Bot.demon_recharge holds it to a full shield (5.). At arm's length (melee_r + OUT_MELEE_PAD) it swings instead.
 """
 import json
 import os
@@ -76,6 +88,12 @@ DOT_FRESH = 3.0                     # s: a man known this lately (a dot, a sight
 DOT_NEAR = 3.0                      # u: ... his belief this near its top hunt's point
 DOT_HURT = 0.5                      # his shield under this: hurt, hunted at once
 DOT_RESET = 10.0                    # s after a wait began, the same man is waited on again
+OUT_HIT = 1.0                       # s: 6. his round this lately: he is on it, seen or not
+OUT_SHIELD = 0.5                    # 6. its shield back to this: the back-out ends (the usual rules)
+OUT_MAX_S = 4.0                     # s: 6. the longest one back-out
+OUT_KEEP_S = 1.5                    # s: 6. a spot is kept this long while he has no line to it
+OUT_MELEE_PAD = 0.5                 # u: 6. within melee_r + this of him it swings (the fight's own rules)
+OUT_AWAY = 4.0                      # u: 6. no spot out of his sight: a walk this far straight away from him
 FALL_HAZARD_R = 1.4                 # u: a route goes round a drop point by this much
 FALL_GOAL_R = 3.0                   # u: no goal this near a drop point or the edge it went off
 FALL_Z = 2.0                        # u: ... on about its floor
@@ -290,3 +308,61 @@ def dot_hold(bot, now, me, snap, scores, seen, full, wait_score, stand_r):
     bot.peek_wait = (k, now)                    # (peek_shuffle: side steps on this spot, out of his sight)
     bot.peek_spots = [(t, p) for t, p in getattr(bot, "peek_spots", ()) if now - t < 3.0][-8:] + [(now, me.pos)]
     bot.note(f"experimental: #{k} known near, holding for him ({now - st[1]:.1f} s)")
+
+
+def one_shot_out(bot, now, me, snap, scores, seen, one_shot, melee_r, floor_score):
+    """6. Experimental one shot with a man on it: out of his sight (see the module's 6.). True when it backs out."""
+    st = bot.__dict__.get("_exp_out")
+    if (not profiles.fixed_experimental(bot.p) or me.vehicle not in (None, -1) or me.has_flag
+            or getattr(snap, "shieldless", False) or snap.mode in ("race", "infection")):
+        bot._exp_out = None
+        return False
+    hit = getattr(bot.per, "attacker_id", None)
+    hit_on = hit is not None and now - getattr(bot.per, "attacker_t", -9.0) < OUT_HIT
+    if st is None:
+        if me.shield > one_shot or not (seen or hit_on):
+            return False
+        st = bot._exp_out = {"t": now, "spot": None, "spot_t": -9.0}
+    elif me.shield >= OUT_SHIELD or now - st["t"] > OUT_MAX_S or not (seen or hit_on):
+        bot._exp_out = None                     # (shield back, too long, or out of his sight: demon_recharge's)
+        return False
+    men = [k for k in seen if isinstance(k, int)] or ([hit] if hit_on else [])
+    pos = [bot.per.beliefs[k].pos for k in men if k in bot.per.beliefs]
+    if not pos:
+        return False
+    if min((me.pos - p).length() for p in pos) <= melee_r + OUT_MELEE_PAD:
+        return False                            # (at arm's length: the swing)
+    T = bot.T()
+    spot = st["spot"]
+    if spot is not None and now - st["spot_t"] <= OUT_KEEP_S:
+        try:
+            if any(T.los(p, spot) for p in pos):
+                spot = None
+        except Exception:
+            spot = None
+    else:
+        spot = None
+    if spot is None:
+        try:
+            painted = bot.lidar_cover(me, pos, every=True)      # (the layout's painted cover: no route search)
+        except Exception:
+            painted = []
+        spot = min(painted, key=lambda c: (c - me.pos).flat()) if painted else None
+        if spot is None:
+            try:
+                spot = bot.break_point(me, pos, None)           # (a budgeted search: None when it is spent)
+            except Exception:
+                spot = None
+        if spot is None:
+            c = Vec(sum(p.x for p in pos) / len(pos), sum(p.y for p in pos) / len(pos), me.pos.z)
+            away = me.pos - c
+            n = away.flat() or 1.0
+            spot = me.pos + Vec(away.x / n * OUT_AWAY, away.y / n * OUT_AWAY, 0.0)
+        st["spot"], st["spot_t"] = spot, now
+    for k in [k for k in scores if k[0] in ("fight", "hunt")]:
+        del scores[k]
+    top = max(scores.values(), default=0.0)
+    scores[("retreat", spot)] = max(scores.get(("retreat", spot), 0.0), floor_score, top + 0.5)
+    bot.recharge_until = max(getattr(bot, "recharge_until", 0.0), now + 5.0)
+    bot.note(f"experimental: one shot ({me.shield:.2f}), out of his sight")
+    return True

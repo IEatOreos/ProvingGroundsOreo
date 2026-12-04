@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Experimental change 6: one shot, out of his sight, 2026-12-03
+
+- From the owner's Experimental vs Noble 1v1 on Asylum (`logs/trace_reach_forge_halo_20261203-201936`, 6.5 minutes, the first with exact-shape sight). He was on Experimental's team in no kill. The owner: "the experimental got fetty wapped that game, Also theyre still just pushing when weak".
+  - Noble won 14-6. Every one of Experimental's deaths started at full shield; it lost them after its shield was gone.
+- One shot (shield 0.05 or under) with Noble on it within 25 u, 11 times:
+  - it closed on him 4 times (died 4), stood and traded 6 (died 4), and backed away once (died);
+  - no kill in any of the 11, his shield gone too in 4 of them;
+  - Noble did the same: 3 pushes one shot, 3 deaths.
+- The cause: the odds break-off takes cover only when it reaches it before his next round, which at one shot is about 0.4 s or 1 u. Within `BREAK_CLOSE_R` it fights it out. A Rusher's fight footwork then walked it in at about 1.7 u/s.
+- `brain/experimental.py` `one_shot_out`, one hook after `dot_hold` in `Bot.decide`. When it is one shot with a man on it (in view, or his round in the last 1 s):
+  - it walks out of his sight over every other goal, with no fight and no hunt;
+  - it keeps shooting him on the way: a retreat with a man in view runs `Bot.fight`;
+  - this holds while he sees it, until its shield is back to 0.5 or for 4 s at most; out of his sight, `demon_recharge` keeps it there to full;
+  - at arm's length (melee range + 0.5 u) it swings instead.
+- Where it goes:
+  - first, the layout's nearest painted cover he has no line to (`Bot.lidar_cover`). On Asylum there was some at all 11 moments, 0.4-2.8 u off, at about 1-5 ms a look;
+  - else `Bot.break_point`, which is a budgeted route search: in a replay it gave up at all 11, its 4 fields a think spent;
+  - else 4 u straight away from him.
+- Validation:
+  - New `tools/test_experimental_one_shot.py` (7 tests): out of his sight behind the wall; the painted cover first; Noble fights on; at arm's length, and with a shield, it fights; kept until its shield is back; the hook.
+  - `test_experimental_*` (37), `test_demon_*` (254), `test_noble_*` (118), `test_mythic_*` (7), `test_reach_team_demon` (17) and `test_take_space` (17) pass.
+  - The full suite: 2211 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Sight lines judge Forge pieces by their exact shapes, 2026-12-03
 
 - From the owner's 1v1 against Experimental on Asylum (`logs/trace_reach_forge_halo_20261203-193037`, his 20-12): "I can see its head and hes aiming in my general direction". He was on a head glitch with the height on it: the top of the sniper ramp, or the walkways over rock spawn.
