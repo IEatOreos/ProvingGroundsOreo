@@ -95,6 +95,14 @@ class GoalTests(Base):
         self.assertEqual(b._run["mode"], "rest")
         self.assertEqual(decide(b, me, snap, 52.0), first)
 
+    def test_seen_on_its_spot_it_moves_on(self):
+        b, me, foe, snap = self.on_him()
+        decide(b, me, snap, 50.0)
+        b._run["spot"] = Vec(me.pos.x, me.pos.y, me.pos.z)     # (on a spot that read hidden: he still sees it)
+        chose = decide(b, me, snap, 50.2)
+        self.assertNotEqual(chose[1], me.pos)
+        self.assertTrue(any((p - me.pos).flat() < 0.01 for _, p in b._run["bad"]))
+
     def test_not_where_he_saw_it(self):
         b, me, foe, snap = self.on_him(seen=False, spots=(FAR_HIDDEN, (-12.0, 6.0, 0.0)))
         b._run["seen_at"] = [(49.0, Vec(*FAR_HIDDEN))]
@@ -157,6 +165,15 @@ class ActTests(Base):
         R.runner_act(b, me, act, 50.0, snap)
         self.assertTrue(act.crouch)                                 # (unseen, he is near, thin cover: crouch-walk)
 
+    def test_in_his_sight_it_never_slows_or_crouches(self):
+        b, me, foe, snap = self.on_him()
+        b.goal = ("retreat", me.pos)
+        b._run["last_seen"] = 50.0
+        act = Action(forward=1.0)
+        R.runner_act(b, me, act, 50.2, snap)
+        self.assertFalse(act.crouch)
+        self.assertEqual(act.forward, 1.0)
+
     def test_abilities(self):
         b, me, foe, snap = self.on_him()
         b._run["last_seen"] = 50.0
@@ -191,16 +208,33 @@ class LearnTests(Base):
         s, d = lay["cells"][R.cell_key(me.pos)]
         self.assertAlmostEqual(s, 5.0, places=1)
         self.assertEqual(d, 1)
-        self.assertEqual(lay["lives"], [6.0])
+        self.assertEqual(lay["lives"], [5.0])                       # (born to its last tick alive)
         self.assertGreater(R.danger(lay, me.pos), R.danger(lay, Vec(40, 40, 0)))
 
     def test_an_escape(self):
         b, me, foe, snap = self.on_him()
         decide(b, me, snap, 50.0)                               # spotted: an escape to the hidden spot starts
         key = R.cell_key(Vec(*HIDDEN))
-        R.runner_tick(b, me, 50.5)
-        R.runner_tick(b, me, 50.0 + R.RUN_ESCAPED_S + 0.1)
+        t = 50.5
+        while t < 50.0 + R.RUN_ESCAPED_S + 0.1:
+            R.runner_tick(b, me, t)
+            t += 0.5
+        R.runner_tick(b, me, t)
         self.assertEqual(R._layout(b)["escapes"][key], [1, 1])
+
+    def test_a_death_by_a_gap_or_a_respawn(self):
+        b, me, foe, snap = self.on_him()
+        decide(b, me, snap, 50.0)                               # an escape starts
+        R.runner_tick(b, me, 50.5)
+        R.runner_tick(b, me, 55.0)                              # (no ticks while dead: 4.5 s later, alive)
+        lay = R._layout(b)
+        self.assertEqual(lay["cells"][R.cell_key(me.pos)][1], 1)
+        self.assertEqual(lay["escapes"][R.cell_key(Vec(*HIDDEN))], [1, 0])
+        self.assertEqual(len(lay["lives"]), 1)
+        R.runner_tick(b, me, 55.5)
+        away = PlayerState(0, 0, "me", Vec(40.0, 0.0, 0.0))
+        R.runner_tick(b, away, 55.6)                            # (a jump to a spawn between two ticks)
+        self.assertEqual(len(lay["lives"]), 2)
 
     def test_saved_only_when_on(self):
         b, me, foe, snap = self.on_him()

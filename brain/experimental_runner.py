@@ -10,7 +10,7 @@ Version 2, from his guide (docs/RUNNER_SURVIVAL_GUIDE.md), after the first build
 zero clue how to survive"): it moved 11-31 u a life and crouched 75-90% of it, its spots all 2-4 u off (the 40 cover
 spots nearest it, of 1,200+ within 22 u). His answers, and grenades: "Yes, grenades".
 - Spotted (in his view, or his round in the last RUN_HIT_S): break his line first ("If I am near a corner I usually just
-  corner it"): the nearest hidden spot on the way away from him (mode "break"), picked again every RUN_REPICK_SEEN s.
+  corner it"): the nearest hidden spot on the way away from him (mode "break"), kept until he sees it there.
 - Line broken: if he pushes ("as soon as I see the dot push me ... I track it while I retreat. Trying to take any path
   where that dot wont be able to have a LOS on me"), on to a far spot, RUN_FAR_MIN-RUN_R u off, hidden from where he is
   and where he is heading (his dot's drift, RUN_LEAD s ahead), by a route he has the least line on (mode "relocate").
@@ -32,6 +32,16 @@ spots nearest it, of 1,200+ within 22 u). His answers, and grenades: "Yes, grena
   square's seconds alive and deaths (a place's danger: deaths a minute, with a prior), and every escape (spotted after
   RUN_UNSEEN_S unseen: the spot it fled to, and whether it was alive RUN_ESCAPED_S later); a spot's escapes and danger
   move its score. Each life's length is kept (lives), its measure.
+
+Version 3, from the second hunted game (logs/trace_reach_forge_halo_20261204-163129: 10 deaths in under 4 minutes,
+lives 6-33 s; the owner: "It never actively ran"):
+- In his sight it was "on its spot" 56% of the time, under 1 u off, at 30% of a walk: its hiding test used the grid's
+  solid line, which rounds an edge into cover he shot it through. Hidden is now by sight with the pieces' exact faces
+  (_open_to, mode "see"); on its spot in his sight the spot has failed: another at once, that one skipped RUN_BAD_S.
+- Seen in the last RUN_SEEN_MOVE s it neither slows on its spot nor crouches.
+- While seen it keeps its spot until he sees it there (its spot changed 10-33 times a life, picked every 0.6 s).
+- Its learning never saw a death (0 deaths, no lives, every escape "lived"): the brain does not think while it is dead.
+  A gap of RUN_GAP_S or a jump of RUN_JUMP between ticks is a death now, as the fall memory reads one.
 """
 import json
 import math
@@ -64,9 +74,12 @@ RUN_LEAD = 1.5                      # s: where his dot is heading
 RUN_LEAD_MAX = 5.0                  # u: ... at most this far
 RUN_PUSH = 1.0                      # u: his dot this much nearer in RUN_PUSH_S: he is pushing
 RUN_PUSH_S = 1.5
-RUN_REPICK_SEEN = 0.6               # s: while he sees it, a new pick this often
 RUN_REPICK = 3.0                    # s: otherwise
 RUN_AT = 1.0                        # u: on its spot
+RUN_BAD_S = 4.0                     # s: a spot it stood on in his sight is not taken again this long
+RUN_SEEN_MOVE = 0.5                 # s: seen this lately, it neither slows on its spot nor crouches
+RUN_GAP_S = 1.5                     # s: no tick this long (the brain skips the dead): a death
+RUN_JUMP = 6.0                      # u: moved this far in a tick (a respawn): a death
 RUN_SEEN_KEEP = 20.0                # s: a place he saw it in is remembered this long
 RUN_SEEN_R = 5.0                    # u: ... and a spot this near it is an obvious one
 RUN_DENSE_R = 3.0                   # u: cover spots this near a spot: "loads of cover"
@@ -147,7 +160,7 @@ def _state(bot, now, me):
     return bot.__dict__.setdefault("_run", {
         "alive": False, "t": None, "born": None, "pending": None, "saved": now, "last_seen": -99.0, "spot": None,
         "spot_t": -99.0, "mode": None, "cell": None, "seen_at": [], "dots": [], "broke_t": -99.0, "nade_t": -99.0,
-        "toss": None})
+        "toss": None, "bad": [], "last_pos": None})
 
 
 def runner_tick(bot, me, now):
@@ -156,13 +169,19 @@ def runner_tick(bot, me, now):
         return
     st = _state(bot, now, me)
     lay = _layout(bot)
+    last = st.get("last_pos")
+    gone = st["alive"] and st["t"] is not None and (not me.alive or now - st["t"] > RUN_GAP_S
+                                                   or (last is not None and (me.pos - last).length() > RUN_JUMP))
+    if gone:                                            # (the brain does not think while it is dead: a gap or a jump)
+        _life_ended(st, lay, st["t"])
+        st["alive"] = False
     if me.alive and me.vehicle in (None, -1):
         if not st["alive"]:
             st["born"] = now
         if st["t"] is not None and 0.0 < now - st["t"] < 1.0:
             c = lay["cells"].setdefault(cell_key(me.pos), [0.0, 0])
             c[0] = round(c[0] + (now - st["t"]), 2)
-        st["cell"] = me.pos
+        st["cell"] = st["last_pos"] = me.pos
         p = st["pending"]
         if p is not None and now - p[1] >= RUN_ESCAPED_S:
             e = lay["escapes"].setdefault(p[0], [0, 0])
@@ -170,23 +189,25 @@ def runner_tick(bot, me, now):
             e[1] += 1
             st["pending"] = None
             bot.note("runner: escaped")
-    elif st["alive"] and not me.alive:
-        if st["cell"] is not None:
-            lay["cells"].setdefault(cell_key(st["cell"]), [0.0, 0])[1] += 1
-        p = st["pending"]
-        if p is not None:
-            lay["escapes"].setdefault(p[0], [0, 0])[0] += 1
-            st["pending"] = None
-        if st["born"] is not None:
-            lay["lives"] = (lay["lives"] + [round(now - st["born"], 1)])[-RUN_LIVES:]
-        st.update(born=None, spot=None, mode=None, seen_at=[], dots=[], toss=None)
-        _save()
-        st["saved"] = now
-    st["alive"] = bool(me.alive)
+    st["alive"] = bool(me.alive) and me.vehicle in (None, -1)
     st["t"] = now
     if now - st["saved"] > RUN_SAVE_S:
         _save()
         st["saved"] = now
+
+
+def _life_ended(st, lay, t_end):
+    """A death: in its last square, the escape it was on failed, the life's length (born to its last tick alive)."""
+    if st["cell"] is not None:
+        lay["cells"].setdefault(cell_key(st["cell"]), [0.0, 0])[1] += 1
+    p = st["pending"]
+    if p is not None:
+        lay["escapes"].setdefault(p[0], [0, 0])[0] += 1
+    if st["born"] is not None and t_end is not None:
+        lay["lives"] = (lay["lives"] + [round(t_end - st["born"], 1)])[-RUN_LIVES:]
+    st.update(born=None, spot=None, mode=None, seen_at=[], dots=[], toss=None, pending=None, last_pos=None, bad=[])
+    _save()
+    st["saved"] = t_end or st["saved"]
 
 
 # --- reading him ----------------------------------------------------------------------------------------------------
@@ -218,10 +239,19 @@ def pushing(st, now, me, threats):
 
 
 def _open_to(T, spot, pts):
+    """Does a man at pts see spot? By sight (mode "see": the Forge pieces by their exact faces, b7458f1), not the
+    grid's solid line: on the grid a spot by an edge read hidden while he shot it there (2nd hunted game)."""
     try:
-        return any(T.los(q, spot) for q in pts)
+        return any(_sees(T, q, spot) for q in pts)
     except Exception:
         return True
+
+
+def _sees(T, a, b):
+    try:
+        return T.los(a, b, "see")
+    except TypeError:                                   # (a terrain without modes: the tests' walls)
+        return T.los(a, b)
 
 
 def _exposure(T, a, b, pts):
@@ -235,7 +265,7 @@ def _exposure(T, a, b, pts):
     return hit / n
 
 
-def pick(bot, now, me, threats, mode, seen_at=(), rng=None):
+def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
     """The hiding place (spot, why). mode "break": the nearest hidden spot on the way away from him; "relocate": a far
     one, hidden from where he is and is heading, by the route he has least line on; "rest": the safest it knows."""
     import numpy as np
@@ -255,6 +285,8 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None):
             rest = np.array((rng.sample(list(rest), RUN_SAMPLE) if rng else list(rest[::max(1, len(rest) // RUN_SAMPLE)])))
         for k in list(order[:RUN_NEAR]) + list(rest):
             spot = Vec(float(cs[k, 0]), float(cs[k, 1]), float(cs[k, 2]))
+            if any(now - t <= RUN_BAD_S and (spot - p).flat() < RUN_AT for t, p in bad):
+                continue                                    # (it stood there in his sight a moment ago)
             walk = (spot - me.pos).flat()
             if now_pts:
                 far = min((spot - q).flat() for q in now_pts)
@@ -332,12 +364,15 @@ def runner_scores(bot, now, me, snap, scores, seen):
     else:
         mode = "rest"
     pts = [p for p, _ in threats] + ([h for _, h in threats] if mode == "relocate" else [])
-    every = RUN_REPICK_SEEN if spotted else RUN_REPICK
-    stale = (spot is None or mode != st["mode"] and mode != "rest"
-             or (mode != "rest" and now - st["spot_t"] > every)
+    st.setdefault("bad", [])
+    failed = spotted and seen and spot is not None and (me.pos - spot).flat() < RUN_AT
+    if failed:                                          # (on its spot and he still sees it: no hiding place)
+        st["bad"] = [x for x in st["bad"] if now - x[0] <= RUN_BAD_S] + [(now, spot)]
+    stale = (spot is None or failed or mode != st["mode"] and mode != "rest"
+             or (mode == "relocate" and now - st["spot_t"] > RUN_REPICK)
              or (threats and (min((spot - p).flat() for p, _ in threats) < RUN_TOO_CLOSE or _open_to(T, spot, pts))))
     if stale:
-        spot, why = pick(bot, now, me, threats, mode, st["seen_at"])
+        spot, why = pick(bot, now, me, threats, mode, st["seen_at"], bad=st["bad"])
         st["spot"], st["spot_t"] = spot, now
         bot.note(f"runner: {why}, {len(threats)} known" + (", he pushes" if push else ""))
     st["mode"] = mode
@@ -396,6 +431,9 @@ def runner_act(bot, me, act, now=None, snap=None):
             act.pitch = RUN_LOOK_DOWN                       # (its back to him: the head down)
     goal = getattr(bot, "goal", (None, None))
     if goal[0] != "retreat" or not isinstance(goal[1], Vec):
+        return
+    if now - st["last_seen"] < RUN_SEEN_MOVE:
+        act.crouch = False                                  # (in his sight: run, never stop or crawl)
         return
     if (me.pos - goal[1]).flat() < RUN_AT:
         act.crouch = True

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Experimental runner, version 3: it runs in his sight, and learns its deaths, 2026-12-04
+
+- The second hunted game (`logs/trace_reach_forge_halo_20261204-163129`): 10 deaths in under 4 minutes, lives 6-33 s, 4 of them his grenades. The owner: "It never actively ran".
+  - It stood still about half of each life and almost never ran fast.
+  - In his sight it was on its spot (under 1 u off) 56% of the time, at 30% of a walk, its spot changing 10-33 times a life.
+  - Its 13 grenade tosses went out, and it took no shot.
+- Causes and fixes in `brain/experimental_runner.py`:
+  - **Not really hidden:** its hiding test used the grid's solid line, so a spot by an edge read hidden while he shot it there. It is now judged by sight, the Forge pieces by their exact faces (`_open_to`, mode "see"). Of 55 such moments, exact sight sees 19 of the spots the grid hid.
+  - **On its spot in his sight, the spot has failed:** it picks another at once and skips that one for 4 s.
+  - **Seen in the last 0.5 s:** it neither slows on its spot nor crouches.
+  - **No more dithering:** while seen, it keeps its spot until he sees it there, rather than picking again every 0.6 s.
+  - **Deaths were never learned:** 0 deaths, no lives, and every escape marked as lived, because the brain does not think while a bot is dead. A gap of 1.5 s or a jump of 6 u between ticks is now a death, as the fall memory reads one.
+- The learned file of the two games before this fix (`user/experimental_runner.json`) was set aside as `user/experimental_runner.before_dec4_death_fix.json`; it starts clean.
+- Validation:
+  - `tools/test_experimental_runner.py` (20 tests). New: a death by a gap and by a respawn jump; seen on its spot it moves on and skips the spot; in his sight it never slows or crouches. The life and escape tests are updated: a life ends at its last tick alive.
+  - `test_experimental_*` (74) pass. The full suite: 2255 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Experimental runner, version 2: the owner's survival guide, 2026-12-04
 
 - The first runner, hunted on Asylum (`logs/trace_reach_forge_halo_20261204-155440`): killed 3 times in 2.5 minutes, lives 40-41 s. The owner: "After 3 kills I was already tired of it. They have zero clue how to survive."
