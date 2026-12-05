@@ -117,10 +117,26 @@ class BrainTrack(unittest.TestCase):
 
 class Sent(unittest.TestCase):
     def test_track_word(self):
-        self.assertEqual(botctl.track_word(5, 3), 5 << 8 | 4)
-        self.assertEqual(botctl.track_word(0x1234567, 0), (0x234567 << 8) | 1)
+        w = botctl.track_word(300, 3, 5000, 7, 2)            # (2b: shared.h hb_track_*)
+        self.assertEqual(w & 31, 4)
+        self.assertEqual((w >> 5) & 0x7FF, 5000 & 0x7FF)
+        self.assertEqual(((w >> 16) & 15, (w >> 20) & 15, w >> 24), (7, 2, 300 & 0xFF))
+        self.assertEqual((botctl.track_word(5, 3) >> 20) & 15, 15)   # (no read tick: no catch-up)
+        self.assertEqual((botctl.track_word(5, 3, 10, 99, 99) >> 16) & 0xFF, 14 << 4 | 15)   # (leads capped)
         self.assertEqual(botctl.track_word(5, -1), 0)
         self.assertEqual(botctl.track_word(5, 16), 0)
+
+    def test_aim_ticks(self):
+        class B:
+            pass
+        b, snap = B(), Snap({})
+        self.assertEqual(live_bots.aim_ticks(b, snap), {})          # (no read tick)
+        snap.read_gt = 9000
+        b.aim = Aim(profiles.make_profile("noble", "camper", random.Random(1)), random.Random(1))
+        b.aim.noble_lead = 0.1
+        self.assertEqual(live_bots.aim_ticks(b, snap), dict(read_tick=9000, lead_t=6, lead_s=2))
+        b.aim = Aim(profiles.make_profile("average", "camper", random.Random(1)), random.Random(1))
+        self.assertEqual(live_bots.aim_ticks(b, snap)["lead_t"], 3)  # (Aim.step's 0.05 s)
 
     def test_layout_unchanged(self):
         self.assertEqual(botctl.SIZE, 3622)

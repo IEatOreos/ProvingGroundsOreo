@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Slow passes: Asylum's nav cut to its play area, aim caught up for the think's time (botcore pg69), commands sent as each bot is done, 2026-12-05
+
+- The owner, after `logs/trace_reach_forge_halo_20261205-015112` (91 s): "the match felt sluggish and choppy, and the bots didnt kill me once. They missed like 10 shots while i stood still", then "a pass of 1900ms is unplayable".
+- What happened:
+  - Windows Update was downloading and installing (Microsoft.WindowsAppRuntime, again and again) from 01:50:53 to 01:52:07; the match ran 01:51:12-01:52:43.
+  - First 91 s against the two 4v4s before it: 9.0 passes a second (was 17), 24% over 100 ms (was 12%), the median pass 112 ms (was 44-47), the slowest 1952 ms. Every bot was slow at the same moments.
+  - Not the brain profiler: 6 threads replaying 60,000 sight lines on the free-threaded Python took 0.62-0.64 s with no profiler, the old one and the new one.
+  - Not more runner picks: 296 in the first 91 s, against 310.
+  - The new CPU profile: route fields (`Terrain._field`) took 44% of the brain's CPU, sight lines 27%, all runner code 7.5%.
+  - The misses: every shot at him came from a runner shooting back while it backed off. Hits by how long the pass took: under 100 ms 15 of 20; 100-300 ms 3 of 14; over 300 ms 0 of 20. The shooter moved 2.0 of his half-widths across its line to him during a 300+ ms pass. Its aim was worked out from where it stood when the game was read; the carry (pg68) moves the aim only from the command's arrival.
+- 1. Asylum's nav cut to its play area (data, not code; `maps/*/variants/` is not in git):
+  - `tools/play_window.py reach_forge_halo/variants/v8e4a8930` (the tool made for Renegade): window (-32, -32, 112, 256) -> play window (32, 192, 96, 252), 9% of the area; all 124 spawns in bounds.
+  - Its terrain is 0.47 million cells, not 5.2 million: built in 3.9 s, not about 12.
+  - Route fields, 60 on 6 threads (the free-threaded Python): 189 ms -> 56 ms, each 19 -> 5 ms.
+  - Its terrain cache and runner facts were prebuilt again. The variant.json before: `user/variant_v8e4a8930_before_play_window.json`.
+- 2. The aim caught up for the think's time (2b, botcore pg69):
+  - `native/reach.cpp` `hr_hist_record` keeps every player's place (his vehicle's when he rides) for the last 64 ticks of botcore's game_tick.
+  - The aim-track word (shared.h `aim_track`, `hb_track_*`) now carries the brain's read tick and its leads: `tools/live_bots.py` `aim_ticks`, `snap.read_gt`. The lead on him is Noble's family's measured lead (`noble_lead`), else 0.05 s; on its own motion 0.034 s.
+  - When a command comes, `hb_carry_tick` starts the carry from their places at those ticks, so the view is caught up at once for what both moved while the brain thought. At most `HB_CATCHUP_TICKS` 45 (0.75 s) and `HB_CATCHUP_MAX` 0.35 rad; else carried from the arrival, as pg68.
+  - Each tier's error and lead stay as set.
+  - pg68 reads the old word layout and carries nothing with this one, so pg69 has to be loaded (MCC restart).
+- 3. Each bot's command goes out when its own think ends (2c):
+  - `tools/live_bots.py` `send` / `think_job` (`EARLY_SEND`): a think thread sends its own bot's command as it finishes, instead of every command waiting for the pass's slowest think.
+  - Its trace lines and reports still go in the players' order after the pass (`finish_bot`, `sent=`). Each bot writes only its own slot.
+  - Not measured live yet.
+- Tests:
+  - `native/test_aim_carry.cpp` 4 more: caught up on arrival when it strafed, when he moved, not past 0.35 rad, the word's fields and tick wrap.
+  - `tools/test_aim_carry.py`: `track_word` (new layout), `aim_ticks`. 11 OK.
+  - The full suite, 2,305 tests: only the 3 failures known before.
+- Untested in game: MCC must restart to load botcore_pg69. Windows Update's load is outside the brain.
+
 ### Faster sight lines for every bot, and the brain's CPU measured by thread (fix 3), 2026-12-05
 
 - Fix 3 of the owner's 4v4: real parallel thinking, measured first and kept only where it pays.

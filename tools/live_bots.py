@@ -41,6 +41,7 @@ from brain.modes import Watch as ModeWatch, OBJECT_MODES, mode_of, stands_by_spa
 import botctl  # noqa: E402
 
 HZ = 30
+EARLY_SEND = True   # (custom, Dec 5: 2c) each bot's command out when its own think ends (think_job), not after the pass
 PLAN_MIN_S, PLAN_MAX_S = 0.008, 0.015   # (custom, Dec 5: fix 1) the planner's time after a pass's commands (Planner.run:
 #                                         a relocate pick is about 13 steps, its largest 16 ms at the median: two a pass)
 GAME_HZ = 60.0   # (custom, Nov 21) the game's ticks a second (botcore's tick count: 60.0 measured over a Reach match)
@@ -1174,6 +1175,23 @@ def aim_track(b, a, snap):
     return tid if p is not None and p.alive else -1
 
 
+AIM_OWN_LEAD_S = 0.034   # s: (custom, Dec 5, 2b) the lead on a bot's own motion its aim takes (brain/bot.py DEMON_LEAD_S)
+AIM_STEP_LEAD_S = 0.05   # s: ... on his, where the aim has no measured lead of its own (Aim.step's read lead)
+
+
+def aim_ticks(b, snap):
+    """(custom, Dec 5, 2b) The game tick a bot's aim was worked out for, for botctl.act: the snapshot's read tick
+    (botcore's game_tick at the read's middle) and how far past it the aim led him (Noble's family: its measured lead,
+    Bot.noble_lead_s; others Aim.step's 0.05 s) and its own motion, in ticks. Botcore catches the view up from there when
+    the command comes (shared.h hb_carry_tick): what he and the bot moved while the brain thought."""
+    rt = getattr(snap, "read_gt", None)
+    if rt is None:
+        return {}
+    lead = getattr(getattr(b, "aim", None), "noble_lead", None)
+    lead = AIM_STEP_LEAD_S if lead is None else lead
+    return dict(read_tick=rt, lead_t=round(lead * GAME_HZ), lead_s=round(AIM_OWN_LEAD_S * GAME_HZ))
+
+
 def buttons(a):
     B = botctl.BTN
     return int((a.fire and B["fire"]) | (a.jump and B["jump"]) | (a.crouch and B["crouch"]) |
@@ -1426,24 +1444,39 @@ def main():
         last_wp.w = w
         return w
 
-    def think_job(b, d, bdt):
+    def send(index, b, a):
+        """A bot's command to the game: Reach's steady crouch on it, whom its view tracks (aim_track) and the tick its aim
+        was worked out for (aim_ticks). Returns the tracked player (-1 none)."""
+        if o.game in STEADY_GAMES:                  # (custom, Dec 4) Reach: no one-think crouches (steady_crouch)
+            a.crouch = steady_crouch(crouch_steady.setdefault(index, {}), now, bool(a.crouch))
+        trk = aim_track(b, a, snap)
+        botctl.act(m, slots[index], a.forward, a.strafe, a.yaw, a.pitch, buttons(a), track=trk,
+                   **aim_ticks(b, snap))
+        return trk
+
+    def think_job(b, d, bdt, index=None):
         """(custom, Nov 23) One bot's think of this pass (on a think thread when the bots think on several, brain/threads.py):
-        its command, its think's ms and its waypoint (this thread's nav)."""
+        its command, its think's ms, its waypoint (this thread's nav) and, given its index, the player its sent command
+        tracks. (custom, Dec 5: 2c) Its command goes to the game as soon as its own think ends (send), not when the pass's
+        slowest think does: a pass of 1.9 s (logs/trace_reach_forge_halo_20261205-015112) held every bot's command that
+        long; its trace and reports still go in the players' order after the pass (finish_bot). Each bot writes only its
+        own slot."""
         last_wp.w = None
         if getattr(b, "aim", None) is not None:
             b.aim.out = None                  # (Aim.track_for: only this think's view)
         th0 = time.perf_counter()
         a = b.think(now, bdt, snap, T.sees, nav, d.callouts, d.item_up)   # (sight: windows and fences pass)
-        return a, (time.perf_counter() - th0) * 1000.0, getattr(last_wp, "w", None)
+        ms = (time.perf_counter() - th0) * 1000.0
+        trk = send(index, b, a) if index is not None and EARLY_SEND else None
+        return a, ms, getattr(last_wp, "w", None), trk
 
-    def finish_bot(index, b, me, d, a, th, w, decide_was):
+    def finish_bot(index, b, me, d, a, th, w, decide_was, sent=None):
         """(custom, Nov 23) A bot's think done: its timing, its trace lines, its reports, its command to the game. In the
-        players' order, on this thread (the think threads' writes held back till here: brain/threads.py)."""
+        players' order, on this thread (the think threads' writes held back till here: brain/threads.py). sent: the player
+        its command, sent already, tracks (think_job; 2c), else None: sent here."""
         PERF["think"][index] = max(PERF["think"].get(index, 0.0), th)      # (custom, Nov 22: each bot's think, ms)
-        if o.game in STEADY_GAMES:                  # (custom, Dec 4) Reach: no one-think crouches (steady_crouch)
-            a.crouch = steady_crouch(crouch_steady.setdefault(index, {}), now, bool(a.crouch))
         PERF["think_pass"] += th
-        trk = aim_track(b, a, snap)
+        trk = send(index, b, a) if sent is None else sent
         if trace:
             g = b.goal
             line = dict(t=round(now, 3), id=index, pos=[round(v, 2) for v in (me.pos.x, me.pos.y, me.pos.z)],
@@ -1494,7 +1527,6 @@ def main():
         for kind, eid, pos, t, busy in b.reports:
             d.report(t, index, kind, pos, enemy=eid, busy=busy)
         b.reports.clear()
-        botctl.act(m, slots[index], a.forward, a.strafe, a.yaw, a.pitch, buttons(a), track=trk)
         last_yaw[index] = a.yaw
         crouch_cmd[index] = a.crouch and o.game in BOT_CROUCH
         if a.grenade and me.vehicle in (None, -1):
@@ -1668,6 +1700,8 @@ def main():
                 # (custom, Nov 21) when the game was read (the read's middle): Noble leads a man by the snapshot's real
                 # age when its action goes out (Bot.noble_lead_s)
                 snap.read_wall = (read_t0 + time.time()) / 2
+                # (custom, Dec 5, 2b) botcore's tick at the read's middle: the tick each bot's aim is worked out for
+                snap.read_gt = gt_now + round((snap.read_wall - read_t0) * GAME_HZ)
                 snap.air_kills = air_table(air, snap, TEAMS)   # (custom, Nov 24: the bots' aircraft hold fire)
                 # the game paused (the pause menu: the player's bug notes held matches still 15-35 s): botcore's tick
                 # count (its per-tick game hook) stands still. The brain's clock stops with it, so nothing reads as
@@ -2086,16 +2120,16 @@ def main():
                     if think_pass is not None:              # (custom, Nov 23: thought together below, brain/threads.py)
                         pass_jobs.append((index, b, me, d, bdt, decide_was))
                         continue
-                    a, th, w = think_job(b, d, bdt)
+                    a, th, w, _ = think_job(b, d, bdt)
                     finish_bot(index, b, me, d, a, th, w, decide_was)
                 if pass_jobs:
                     # (custom, Nov 23) every bot's think of this pass on the think threads, what one would change for the
                     # others held back and applied after, in this order (brain/threads.py Pass); then each finished as
                     # before, in the same order
-                    got = think_pass.run([(think_job, (b, d, bdt)) for index, b, me, d, bdt, _ in pass_jobs],
+                    got = think_pass.run([(think_job, (b, d, bdt, index)) for index, b, me, d, bdt, _ in pass_jobs],
                                          T=map_terrain(MAP), mapdata=MAP)
-                    for (index, b, me, d, bdt, decide_was), (a, th, w) in zip(pass_jobs, got):
-                        finish_bot(index, b, me, d, a, th, w, decide_was)
+                    for (index, b, me, d, bdt, decide_was), (a, th, w, trk) in zip(pass_jobs, got):
+                        finish_bot(index, b, me, d, a, th, w, decide_was, sent=trk)
                     pass_jobs.clear()
                 plan = experimental_runner.PLAN
                 if plan is not None and plan.pending():

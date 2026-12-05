@@ -164,9 +164,12 @@ struct hb_shared {
     // v13: reserved (once a typed chat line; kept so the offsets after it stay put). ui_up (was chat_seq): 1 while
     // the bug report window is open over a match (overlay.cpp), else 0
     uint32_t ui_up;
-    // (custom, Dec 5: was chat[64], unused) by bot slot, the player its action's view tracks: (that action's seq & 0xFFFFFF)
-    // << 8 | (player index + 1), 0 none. Written by the brain before the action (tools/botctl.py act), so a word whose
-    // seq is not the action's is an older one. Reach carries the view along him between brain passes (hb_carry_tick)
+    // (custom, Dec 5: was chat[64], unused) by bot slot, the player its action's view tracks and the game tick its aim was
+    // worked out for (hb_track_*): bits 0-4 player index + 1 (0 none), 5-15 the brain's read tick (game_tick, low 11
+    // bits), 16-19 its lead on him in ticks, 20-23 its lead on its own motion in ticks (15: no tick sent), 24-31 the
+    // action's seq (low 8 bits). Written by the brain before the action (tools/botctl.py act, track_word), so a word whose
+    // seq is not the action's is an older one. Reach carries the view along him from that tick (hb_carry_tick; pg68 read
+    // a first layout, seq << 8 | player + 1, and carries nothing of this one)
     uint32_t aim_track[HB_MAX_PLAYERS];
 };
 #pragma pack(pop)
@@ -246,6 +249,18 @@ static inline bool hb_set_zoom(uint32_t game, uint8_t* act, size_t size, uint32_
 #define HB_CARRY_TICKS 18          // game ticks (0.3 s at 60) a view is carried after its action; then held (a stall)
 #define HB_CARRY_TURN 0.15f        // rad a tick at most (9 rad/s: the hand's own limit on a target, Aim.step)
 #define HB_CARRY_JUMP 2.0f         // u in one tick: a teleport or respawn, not a move: carrying stops
+#define HB_CATCHUP_TICKS 45        // (Dec 5, 2b) ticks (0.75 s) at most between the aim's tick and its action's arrival that
+                                   // the view is caught up over (older: carried from the arrival only, as pg68)
+#define HB_CATCHUP_MAX 0.35f       // rad: a catch-up turning the view more than this is not made (a wrong place read)
+
+// the aim-track word (shared.h aim_track)
+static inline int hb_track_target(uint32_t w) { return (int)(w & 31) - 1; }
+static inline uint32_t hb_track_read(uint32_t w) { return (w >> 5) & 0x7FF; }
+static inline uint32_t hb_track_lead_t(uint32_t w) { return (w >> 16) & 15; }
+static inline uint32_t hb_track_lead_s(uint32_t w) { return (w >> 20) & 15; }
+static inline bool hb_track_seq_ok(uint32_t w, uint32_t seq) { return (w >> 24) == (seq & 0xFF); }
+// the full tick of an 11-bit read tick at or before `now` (within 2048 ticks)
+static inline uint32_t hb_track_tick(uint32_t now, uint32_t read11) { return now - ((now - read11) & 0x7FF); }
 
 static inline float hb_wrap(float a) {
     while (a > 3.14159265f) a -= 6.28318531f;
@@ -273,16 +288,38 @@ struct hb_carry {                  // one bot's carry
 
 // This tick's view for a bot: seq its action's (a new one starts again from it), ok its action names a live man it
 // tracks and the bot is on foot (the caller's checks), shooter / target their objects (a new life: stop), s / t their
-// places now (the target's vehicle's when he rides), yaw / pitch its action's
+// places now (the target's vehicle's when he rides), yaw / pitch its action's. (Dec 5, 2b) s_ref / t_ref: their places
+// at the ticks the brain worked its aim out for (null: unknown), when its action comes in: the view is caught up at once
+// from there (the bot strafed on and he moved while the brain thought: 0 of 20 shots hit after 300+ ms passes,
+// logs/trace_reach_forge_halo_20261205-015112), then carried as before
 static inline void hb_carry_tick(hb_carry* c, uint32_t seq, int ok, uint32_t tick, uint32_t shooter, const float s[3],
-                                 uint32_t target, const float t[3], float yaw, float pitch, float* oy, float* op) {
+                                 uint32_t target, const float t[3], float yaw, float pitch, float* oy, float* op,
+                                 const float* s_ref = nullptr, const float* t_ref = nullptr) {
     *oy = yaw; *op = pitch;
     if (seq != c->seq) {
-        float r = sqrtf((t[0] - s[0]) * (t[0] - s[0]) + (t[1] - s[1]) * (t[1] - s[1]) + (t[2] - s[2]) * (t[2] - s[2]));
+        const float* s0 = ok && s_ref ? s_ref : s;
+        const float* t0 = ok && t_ref ? t_ref : t;
+        float r = sqrtf((t0[0] - s0[0]) * (t0[0] - s0[0]) + (t0[1] - s0[1]) * (t0[1] - s0[1]) +
+                        (t0[2] - s0[2]) * (t0[2] - s0[2]));
         c->seq = seq; c->shooter = shooter; c->target = target; c->tick0 = tick; c->range = r;
         c->on = ok && r > 0.5f ? 1 : 0;
-        memcpy(c->s0, s, 12); memcpy(c->t0, t, 12); memcpy(c->sp, s, 12); memcpy(c->tp, t, 12);
+        memcpy(c->s0, s0, 12); memcpy(c->t0, t0, 12); memcpy(c->sp, s, 12); memcpy(c->tp, t, 12);
         c->yaw = yaw; c->pitch = pitch;
+        if (c->on && (s0 != s || t0 != t)) {
+            float ds[3] = {s[0] - s0[0], s[1] - s0[1], s[2] - s0[2]};
+            float dt[3] = {t[0] - t0[0], t[1] - t0[1], t[2] - t0[2]};
+            float ny, np;
+            hb_aim_carry(yaw, pitch, r, ds, dt, &ny, &np);
+            if (fabsf(hb_wrap(ny - yaw)) <= HB_CATCHUP_MAX && fabsf(np - pitch) <= HB_CATCHUP_MAX) {
+                c->yaw = ny; c->pitch = np;          // (caught up: carried on from the aim's own tick)
+            } else {                                 // (too far: from now, as pg68)
+                memcpy(c->s0, s, 12); memcpy(c->t0, t, 12);
+                c->range = sqrtf((t[0] - s[0]) * (t[0] - s[0]) + (t[1] - s[1]) * (t[1] - s[1]) +
+                                 (t[2] - s[2]) * (t[2] - s[2]));
+                c->on = c->range > 0.5f ? 1 : 0;
+            }
+        }
+        *oy = c->yaw; *op = c->pitch;
         return;
     }
     if (c->on == 0) return;

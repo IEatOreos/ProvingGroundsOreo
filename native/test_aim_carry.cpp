@@ -113,6 +113,39 @@ int main() {
         for (int k = 1; k <= 6; k++) hb_carry_tick(&c, 1, 1, k, 7, s, 9, t, y0, 0.0f, &y, &p);
         check(fabsf(y - y0) < 0.2f, "wrap near pi", y, y0);
     }
+    // 10. (2b) caught up at once from the aim's own tick: he stood still while the bot strafed 1 u during a slow think;
+    // the view sent was dead on him from where the bot was then: on arrival it is dead on him from where it is now
+    {
+        hb_carry c = {};
+        float s_then[3] = {0, 0, 0}, s[3] = {0, 1.0f, 0}, t[3] = {6, 0, 0}, y, p;
+        float y0 = yaw_to(s_then, t);
+        hb_carry_tick(&c, 1, 1, 50, 7, s, 9, t, y0, 0.0f, &y, &p, s_then, t);
+        check(fabsf(y - yaw_to(s, t)) < 1e-4f, "caught up on arrival", y, yaw_to(s, t));
+        hb_carry_tick(&c, 1, 1, 51, 7, s, 9, t, y0, 0.0f, &y, &p, s_then, t);   // (and stays on him after)
+        check(fabsf(y - yaw_to(s, t)) < 1e-4f, "kept after catch-up", y, yaw_to(s, t));
+    }
+    // 11. (2b) he moved while it thought: on arrival the view is on where he is now
+    {
+        hb_carry c = {};
+        float s[3] = {0, 0, 0}, t_then[3] = {10, 0, 0}, t[3] = {10, 0.8f, 0}, y, p;
+        hb_carry_tick(&c, 1, 1, 50, 7, s, 9, t, 0.0f, 0.0f, &y, &p, s, t_then);
+        check(fabsf(y - yaw_to(s, t)) < 1e-4f, "his move caught up", y, yaw_to(s, t));
+    }
+    // 12. (2b) a catch-up past HB_CATCHUP_MAX is not made (a wrong place read): the view as sent, carried from now
+    {
+        hb_carry c = {};
+        float s_then[3] = {0, -5, 0}, s[3] = {0, 0, 0}, t[3] = {3, 0, 0}, y, p;
+        hb_carry_tick(&c, 1, 1, 50, 7, s, 9, t, 0.0f, 0.0f, &y, &p, s_then, t);
+        check(y == 0.0f && c.on == 1, "too far: not caught up", y, 0);
+    }
+    // 13. the word (tools/botctl.py track_word): fields, the read tick's wrap
+    {
+        uint32_t w = (300u & 0xFF) << 24 | 2u << 20 | 7u << 16 | (5000u & 0x7FF) << 5 | (0 + 1);
+        check(hb_track_target(w) == 0 && hb_track_seq_ok(w, 300) && !hb_track_seq_ok(w, 301), "word target / seq", 0, 0);
+        check(hb_track_lead_t(w) == 7 && hb_track_lead_s(w) == 2, "word leads", hb_track_lead_t(w), 7);
+        check(hb_track_tick(5012, hb_track_read(w)) == 5000, "read tick", hb_track_tick(5012, hb_track_read(w)), 5000);
+        check(hb_track_tick(5000 + 2047, hb_track_read(w)) == 5000, "read tick, 2047 later", 0, 0);
+    }
     if (fails) return 1;
     printf("AIM CARRY OK\n");
     return 0;

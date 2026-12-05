@@ -308,18 +308,27 @@ def spawn_at(m, index, x, y, z, yaw):
     struct.pack_into("<I", m, seq, struct.unpack_from("<I", m, seq)[0] + 1)   # publish last
 
 
-def act(m, slot, forward, strafe, yaw, pitch, buttons=0, track=-1):
+def act(m, slot, forward, strafe, yaw, pitch, buttons=0, track=-1, read_tick=None, lead_t=0, lead_s=0):
     """track: (custom, Dec 5) the player index this view follows (shared.h aim_track: Reach carries it along him until
-    the next action), -1 none. Written before the action, whose seq is published last."""
+    the next action), -1 none; read_tick: botcore's game_tick when the game was read for it, lead_t / lead_s: the ticks
+    its aim led him / its own motion past that (2b: botcore catches the view up from there). Written before the action,
+    whose seq is published last."""
     off = OFF_ACTIONS + slot * 24
     seq = struct.unpack_from("<I", m, off + 20)[0] + 1
-    struct.pack_into("<I", m, OFF_TRACK + slot * 4, track_word(seq, track))
+    struct.pack_into("<I", m, OFF_TRACK + slot * 4, track_word(seq, track, read_tick, lead_t, lead_s))
     struct.pack_into("<4fII", m, off, forward, strafe, yaw, pitch, buttons, seq)
 
 
-def track_word(seq, track):
-    """shared.h aim_track: (seq & 0xFFFFFF) << 8 | (player index + 1), 0 for none."""
-    return ((seq & 0xFFFFFF) << 8 | (track + 1)) if 0 <= track < 16 else 0
+def track_word(seq, track, read_tick=None, lead_t=0, lead_s=0):
+    """shared.h aim_track: bits 0-4 player index + 1, 5-15 the read tick (low 11 bits), 16-19 lead on him in ticks,
+    20-23 lead on its own motion in ticks (15: no read tick), 24-31 seq (low 8 bits); 0 for none."""
+    if not 0 <= track < 16:
+        return 0
+    if read_tick is None:
+        rt, lt, ls = 0, 0, 15
+    else:
+        rt, lt, ls = int(read_tick) & 0x7FF, max(0, min(15, int(lead_t))), max(0, min(14, int(lead_s)))
+    return (seq & 0xFF) << 24 | ls << 20 | lt << 16 | rt << 5 | (track + 1)
 
 
 def main():
