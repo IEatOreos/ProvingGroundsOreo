@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Checked live: the speed work and pg69, 2026-12-05
+
+- The owner's next 4v4 on Asylum (`logs/trace_reach_forge_halo_20261205-022225`, 560 s, botcore_pg69 loaded, nav window (32, 192, 96, 252), runner facts read): "it felt a ton better".
+- Against the 00:53 4v4 (`-005340`, 680 s: pg68, nothing else of today's speed work):
+  - Passes 19.1 -> 27.3 a second.
+  - Median pass 33.7 -> 23.7 ms (-30%); p90 82.5 -> 33.7 ms (-59%).
+  - Passes over 100 ms 8.8% -> 0.6% (-93%); the slowest 601 -> 376 ms.
+  - A bot's slowest think in a window: median 29.1 -> 16.9 ms, p90 84.2 -> 31.1 ms.
+  - The time between a bot's commands: p90 96 -> 40 ms, p99 210 -> 86 ms; over 100 ms 9.1% -> 0.6%.
+  - Profiler samples in passes past 100 ms: 8% -> 1%.
+  - Start: terrain ready at +12.0 s -> +6.5 s, still built at the start ("not cached", cause not found); first tick +7.2 s.
+- Shots at him (the runners shooting back): hit 46.9% -> 72.7%; first minute 23.9% -> 81.2%.
+  - All 187 came after passes under 100 ms (73% hit; 54% before).
+  - The game's view off his body at the next read: 38.5% -> 12.2% of firing commands; median 0.6 -> 0.3 half-widths.
+  - He went 5-18 (17-18 before). Team kills 20-50 (44-53 before).
+- The brain's CPU (new section, against the 01:51 match under Windows Update): about 1.9 cores in both, but 27.3 passes a second against 9.0, about 70 ms of CPU a pass against 200.
+  - Route fields 43.9% -> 0.4% of the brain's CPU.
+  - Sight lines are the largest share now: `_ray` 36% (exact piece faces 17.5%, `noble_body_point` 14.7%, perception `update` 24.8%).
+  - All runner code 5.5%.
+
 ### Slow passes: Asylum's nav cut to its play area, aim caught up for the think's time (botcore pg69), commands sent as each bot is done, 2026-12-05
 
 - The owner, after `logs/trace_reach_forge_halo_20261205-015112` (91 s): "the match felt sluggish and choppy, and the bots didnt kill me once. They missed like 10 shots while i stood still", then "a pass of 1900ms is unplayable".
