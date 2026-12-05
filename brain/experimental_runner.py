@@ -130,6 +130,8 @@ RUN_OPEN_BUDGET = 4                 # (v8) squares measured a pick at most (up t
 RUN_EXIT_RING = (4.0, 10.0)         # u: (v8) cover this far round a spot, by RUN_EXIT_SECTORS directions: its exits
 RUN_EXIT_SECTORS = 8
 RUN_WEAK = 0.5                      # (v8) its shield under this: weak, the open counts more
+RUN_SHOOT_BACK = True               # (v9, the owner: "Turn on their ability to shoot back now") in his view it shoots
+                                    # back on its way (shoots_back): faced to him, no sprint; out of it, the run as before
 RUN_NADES = False                   # (v7, the owner: "Remove or turn off the grenade while running away") the toss is off
 RUN_NADE_EVERY = 8.0                # s
 RUN_NADE_R = (4.0, 20.0)            # u: he is this far off for a grenade between
@@ -561,10 +563,26 @@ def _turn(act, yaw):
     act.yaw = yaw
 
 
+def shoots_back(bot):
+    """(v9) Its survive walk with a man in its view, shooting back allowed (RUN_SHOOT_BACK): Bot.act walks it as a
+    retreat with a man in view (Bot.fight's aim and trigger on him, the walk to its spot, the juke)."""
+    try:
+        return (runner_on(bot) and RUN_SHOOT_BACK and getattr(bot, "goal", (None,))[0] == GOAL
+                and bool(bot.per.visible_enemies()))
+    except Exception:
+        return False
+
+
 def runner_act(bot, me, act, now=None, snap=None):
-    """Never a shot or a melee; one grenade between it and him as it breaks his line; its view down with its back to
-    him; crouched holding still on its spot, or crouch-walking when he is near, unseen, and cover is thin."""
+    """No shot or melee but while shooting back (shoots_back: a man in its view, faced, no sprint); no grenade while
+    RUN_NADES is off; its view down with its back to him; crouched holding still on its spot, or crouch-walking when he
+    is near, unseen, and cover is thin."""
     if not runner_on(bot) or me is None or not me.alive or me.vehicle not in (None, -1):
+        return
+    if shoots_back(bot):
+        act.grenade = act.grenade and RUN_NADES     # (v9: its gun on him; its walk is Bot.act's retreat in view)
+        act.sprint = False
+        act.crouch = False
         return
     act.fire = act.melee = act.grenade = False
     act.zoom = 0
@@ -648,6 +666,8 @@ def runner_ability(bot, k, me, x):
     spotted = bool(seen) or now - st.get("last_seen", -99.0) < RUN_HIT_S
     moving = to is not None and not at_spot and (spotted or st.get("mode") == "relocate")
     if k == "sprint":
+        if shoots_back(bot):
+            return False                            # (v9: sprint lowers the gun)
         return (k, "self", None, 4.0, "runner: sprint away") if moving else False
     if k == "evade":
         return (k, "dash", to, 0.1, "runner: evade away") if moving and spotted else False

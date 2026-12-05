@@ -4586,7 +4586,8 @@ class Bot:
                 act.grenade = act.equipment = act.ability = act.action = act.reload = False
                 act.weapon = -1
                 s.note("carrying: shooting on the way home")
-        elif kind == "retreat" and s.per.visible_enemies():
+        elif (kind == "retreat" or (kind == "survive" and experimental_runner.shoots_back(s))) and s.per.visible_enemies():
+            # (custom, Dec 4: the Experimental runner shooting back, experimental_runner.shoots_back: as a retreat)
             # back off toward safety (a wall between us and them if LiDAR found one) while still
             # shooting at the closest threat; by the nav, a straight line can run into a wall
             t = min(s.per.visible_enemies(), key=lambda k: dist(me.pos, s.per.beliefs[k].pos))

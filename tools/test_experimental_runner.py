@@ -220,7 +220,13 @@ class OpenTests(Base):
 
 
 class ActTests(Base):
+    def old_rules(self):
+        """(v9) the runner as it was before shooting back (RUN_SHOOT_BACK off): these tests keep that behaviour"""
+        R.RUN_SHOOT_BACK, was = False, R.RUN_SHOOT_BACK
+        self.addCleanup(setattr, R, "RUN_SHOOT_BACK", was)
+
     def test_never_a_shot_or_melee(self):
+        self.old_rules()
         b, me, foe, snap = self.on_him()
         b.goal = (R.GOAL, Vec(1.0, 0.0, 0.0))
         act = Action(fire=True, grenade=True, melee=True, zoom=1)
@@ -266,6 +272,7 @@ class ActTests(Base):
         self.assertFalse(act.grenade)                               # (one only)
 
     def test_head_down_with_its_back_to_him(self):
+        self.old_rules()
         b, me, foe, snap = self.on_him()
         b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
         act = Action(yaw=math.pi, pitch=0.0)                        # (running west, he is east)
@@ -276,6 +283,7 @@ class ActTests(Base):
         self.assertEqual(act.pitch, 0.0)
 
     def test_crouched_on_its_spot_and_not_on_the_run(self):
+        self.old_rules()
         b, me, foe, snap = self.on_him()
         b.goal = (R.GOAL, me.pos)
         act = Action(forward=1.0)
@@ -301,6 +309,7 @@ class ActTests(Base):
         self.assertEqual(act.forward, 1.0)
 
     def test_in_his_sight_it_turns_its_back_and_runs(self):
+        self.old_rules()
         b, me, foe, snap = self.on_him()
         b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
         b._run["last_seen"] = 50.0
@@ -318,6 +327,7 @@ class ActTests(Base):
         self.assertEqual(act.pitch, R.RUN_LOOK_DOWN)                # (its back to him: head down)
 
     def test_abilities(self):
+        self.old_rules()
         b, me, foe, snap = self.on_him()
         b._run["last_seen"] = 50.0
         b._run["t"] = 50.2
@@ -442,6 +452,53 @@ class HookTests(unittest.TestCase):
             self.assertFalse(fresh.RUNNER)                      # (the owner's file is the live brain's to read)
         finally:
             importlib.reload(R)
+
+
+
+class ShootBackTests(Base):
+    """(v9, the owner: "Turn on their ability to shoot back now") in his view it shoots back on its way."""
+
+    def test_on_by_default(self):
+        self.assertTrue(R.RUN_SHOOT_BACK)
+
+    def test_in_his_view_its_trigger_stays(self):
+        b, me, foe, snap = self.on_him()
+        b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
+        b._run["last_seen"] = 50.0
+        act = Action(yaw=0.0, forward=-1.0, fire=True, melee=True, grenade=True, sprint=True, crouch=True)
+        R.runner_act(b, me, act, 50.1, snap)
+        self.assertTrue(act.fire and act.melee)
+        self.assertFalse(act.grenade or act.sprint or act.crouch)      # (no grenade while it runs; the gun up)
+        self.assertEqual(act.yaw, 0.0)                                 # (faced to him, not its back)
+        self.assertEqual(act.forward, -1.0)                            # (its walk as Bot.act made it)
+
+    def test_out_of_his_view_it_runs_as_before(self):
+        b, me, foe, snap = self.on_him()
+        b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
+        b.per.visible_enemies = lambda: []
+        act = Action(yaw=0.0, forward=-1.0, fire=True)
+        R.runner_act(b, me, act, 50.1, snap)
+        self.assertFalse(act.fire)
+
+    def test_no_sprint_while_it_shoots_back(self):
+        b, me, foe, snap = self.on_him()
+        b._run["last_seen"], b._run["t"] = 50.0, 50.2
+        b.goal = (R.GOAL, Vec(1.0, 0.0, 0.0))
+        self.assertIs(R.runner_ability(b, "sprint", me, {"seen": [foe]}), False)
+        b.per.visible_enemies = lambda: []
+        self.assertEqual(R.runner_ability(b, "sprint", me, {"seen": [foe]})[0], "sprint")
+
+    def test_not_a_runner_not_at_all(self):
+        R.RUNNER, was = False, R.RUNNER
+        self.addCleanup(setattr, R, "RUNNER", was)
+        b, me, foe, snap = self.on_him()
+        b.goal = (R.GOAL, Vec(-10.0, 0.0, 0.0))
+        self.assertFalse(R.shoots_back(b))
+
+    def test_bot_walks_it_as_a_retreat_in_view(self):
+        src = (Path(__file__).resolve().parents[1] / "brain" / "bot.py").read_text(encoding="utf-8")
+        self.assertIn('elif (kind == "retreat" or (kind == "survive" and experimental_runner.shoots_back(s))) '
+                      'and s.per.visible_enemies():', src)
 
 
 if __name__ == "__main__":

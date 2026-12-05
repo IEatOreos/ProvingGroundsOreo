@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Experimental runner, version 9: it shoots back, 2026-12-04
+
+- The owner: "Turn on their ability to shoot back now".
+- Before, the runner never fired: `runner_act` cleared its trigger, melee and grenade every tick. In his sight it turned its back to him with its head down (v4), to sprint. Its survive walk also never took `Bot.act`'s retreat-in-view path, so it did not even aim at him.
+- `brain/experimental_runner.py` `shoots_back` (`RUN_SHOOT_BACK`, on): the runner on its survive walk with a man in its view.
+  - `Bot.act` walks it as a retreat with a man in view: `Bot.fight`'s aim and trigger on him, the walk to its hiding spot, the juke. That is one line in `brain/bot.py`.
+  - `runner_act` leaves its trigger and melee alone, keeps grenades off while `RUN_NADES` is off (v7), and turns off sprint and crouch. It does not turn its back or look down.
+  - `runner_ability` uses no sprint, since sprint lowers the gun.
+  - Out of his view, it runs exactly as before. Where it hides, how it picks a spot and what it learns are unchanged.
+  - `RUN_SHOOT_BACK = False` gives the old runner back.
+- Validation:
+  - `tools/test_experimental_runner.py`: the 5 tests of the old in-view behaviour now run with `RUN_SHOOT_BACK` off. 5 new tests check that in his view its trigger and melee stay, with no grenade, sprint or crouch and its facing kept; that out of his view it runs as before; no sprint while it shoots back; nothing for a non-runner; and the `Bot.act` line. 39 pass.
+  - The full suite: 2279 tests, the same 3 failures as before, none in these rules.
+- Untested in game. The runner switch (`user/experimental_runner.on`) is on.
+
 ### Experimental runner, version 8: out of the open, with an exit plan, 2026-12-04
 
 - The owner: "if its week or abandoning/running, try to keep it away from open areas. Too many times its caught in the open. Have it always try to have an exit plan I guess".
