@@ -284,7 +284,8 @@
   - Replaying the 60 traces through `steady_crouch`: about the same share of time crouched (Experimental 12.5% to 13.0%, Demon 5.2% to 5.7%), in crouches of 0.31-0.39 s median, 3-5 times fewer.
 - Validation:
   - `tools/test_crouch_capture.py` (4 tests) and `tools/test_steady_crouch.py` (5 tests) pass.
-- Untested in game: a bot seen crouching, and whether Demon's and Legendary's protected head shots still land while crouched at the kill.
+- Checked live 2026-12-05: the owner saw bots crouch ("Saw them crouch"). In his next 3 Forge World matches (`logs/trace_reach_forge_halo_20261205-022225`, `-024150`, `-025557`) every tier crouched in crouches of 0.38-1.75 s median, none under 0.25 s: Experimental 12.9-17.0% of its rows, Demon 7.7-7.8%, Legendary 4.6-5.9%, Noble 3.7-6.2%.
+- Not yet checked: whether Demon's and Legendary's protected head shots still land while crouched at the kill.
 
 ### Experimental runner, version 3: it runs in his sight, and learns its deaths, 2026-12-04
 
