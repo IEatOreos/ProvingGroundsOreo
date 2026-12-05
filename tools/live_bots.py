@@ -1160,6 +1160,18 @@ def reach_name_dump(live, path):
         f.writelines(f"{k} bytes {b.hex()}\n" for k, b in rows)
 
 
+def aim_track(b, a, snap):
+    """(custom, Dec 5) The player index this command's view tracks (Aim.track_for: made by this think's aim, on him),
+    if he is alive in this snapshot, else -1. Sent with the command (botctl.act track): Reach's botcore carries the view
+    along him until the next pass (shared.h hb_carry_tick)."""
+    aim = getattr(b, "aim", None)
+    tid = aim.track_for(a.yaw, a.pitch) if aim is not None and hasattr(aim, "track_for") else None
+    if not isinstance(tid, int) or not 0 <= tid < 16:
+        return -1
+    p = snap.player(tid)
+    return tid if p is not None and p.alive else -1
+
+
 def buttons(a):
     B = botctl.BTN
     return int((a.fire and B["fire"]) | (a.jump and B["jump"]) | (a.crouch and B["crouch"]) |
@@ -1408,6 +1420,8 @@ def main():
         """(custom, Nov 23) One bot's think of this pass (on a think thread when the bots think on several, brain/threads.py):
         its command, its think's ms and its waypoint (this thread's nav)."""
         last_wp.w = None
+        if getattr(b, "aim", None) is not None:
+            b.aim.out = None                  # (Aim.track_for: only this think's view)
         th0 = time.perf_counter()
         a = b.think(now, bdt, snap, T.sees, nav, d.callouts, d.item_up)   # (sight: windows and fences pass)
         return a, (time.perf_counter() - th0) * 1000.0, getattr(last_wp, "w", None)
@@ -1419,6 +1433,7 @@ def main():
         if o.game in STEADY_GAMES:                  # (custom, Dec 4) Reach: no one-think crouches (steady_crouch)
             a.crouch = steady_crouch(crouch_steady.setdefault(index, {}), now, bool(a.crouch))
         PERF["think_pass"] += th
+        trk = aim_track(b, a, snap)
         if trace:
             g = b.goal
             line = dict(t=round(now, 3), id=index, pos=[round(v, 2) for v in (me.pos.x, me.pos.y, me.pos.z)],
@@ -1445,6 +1460,8 @@ def main():
                 line["lead"] = round(b.aim.noble_lead, 3)   # (Nov 21: Noble's lead this tick, s)
             if b.att:
                 line["att"] = b.att               # what it looks at and why
+            if trk >= 0:
+                line["trk"] = trk                 # (Dec 5) whom botcore carries its view along till the next pass
             if b.notes:
                 line["notes"] = b.notes
             if now < getattr(b, "jump_until", 0.0) and getattr(b, "jump_land", None) is not None:
@@ -1467,7 +1484,7 @@ def main():
         for kind, eid, pos, t, busy in b.reports:
             d.report(t, index, kind, pos, enemy=eid, busy=busy)
         b.reports.clear()
-        botctl.act(m, slots[index], a.forward, a.strafe, a.yaw, a.pitch, buttons(a))
+        botctl.act(m, slots[index], a.forward, a.strafe, a.yaw, a.pitch, buttons(a), track=trk)
         last_yaw[index] = a.yaw
         crouch_cmd[index] = a.crouch and o.game in BOT_CROUCH
         if a.grenade and me.vehicle in (None, -1):

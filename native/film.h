@@ -6,7 +6,9 @@
 struct film_frame {                       // the bots' input for one tick, as the hook uses it
     int32_t index[HB_MAX_PLAYERS];        // bot slot -> player index, -1 = none
     hb_action act[HB_MAX_PLAYERS];
+    uint32_t track[HB_MAX_PLAYERS];       // (custom, Dec 5) shared.h aim_track; 0 in a film recorded before it
 };
+static const size_t FILM_FRAME_OLD = sizeof(int32_t) * HB_MAX_PLAYERS + sizeof(hb_action) * HB_MAX_PLAYERS;
 
 // Call at the start of a game's players-update hook, on the game thread, before its command runner. key: the match's
 // game options hashed (the same in its film); tick: the game's own tick count; playback: a Theater film is running;

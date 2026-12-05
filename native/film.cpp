@@ -92,8 +92,9 @@ static bool read_next() {
 }
 
 static void apply(bool commands) {
-    if (g_next.type == R_BOTS && g_next.len == sizeof(film_frame)) {
-        memcpy(&g_frame, g_buf, sizeof g_frame);
+    if (g_next.type == R_BOTS && (g_next.len == sizeof(film_frame) || g_next.len == FILM_FRAME_OLD)) {
+        memset(g_frame.track, 0, sizeof g_frame.track);   // (a film from before aim_track: no view carried)
+        memcpy(&g_frame, g_buf, g_next.len);
         memcpy(g_shm->bot_player_index, g_frame.index, sizeof g_frame.index);   // (other readers: the spawn hook)
         memcpy(g_shm->actions, g_frame.act, sizeof g_frame.act);
     } else if (g_next.type == R_BUTTONS && g_next.len == sizeof g_shm->btn_map) {
@@ -171,6 +172,7 @@ const film_frame* film_tick(uint64_t key, uint32_t tick, bool playback, uint32_t
             }
             memcpy(g_frame.index, g_shm->bot_player_index, sizeof g_frame.index);   // frozen for this tick
             memcpy(g_frame.act, g_shm->actions, sizeof g_frame.act);
+            memcpy(g_frame.track, g_shm->aim_track, sizeof g_frame.track);
             if (g_out) {
                 if (g_shm->cmd_seq != g_shm->cmd_done_seq && (g_shm->cmd_arg & cmd_bit)) put_cmd(tick);
                 if (g_shm->btn_map_seq != g_btn_seq) {
@@ -198,6 +200,7 @@ const film_frame* film_tick(uint64_t key, uint32_t tick, bool playback, uint32_t
             else { g_mode = 3; logf("film: no recording for this film (%016llx): no bots in it", (unsigned long long)key); }
             for (int i = 0; i < HB_MAX_PLAYERS; i++) g_frame.index[i] = -1;
             memset(g_frame.act, 0, sizeof g_frame.act);
+            memset(g_frame.track, 0, sizeof g_frame.track);
             g_last_tick = 0;
             read_next();
         }

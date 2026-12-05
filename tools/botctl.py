@@ -26,6 +26,7 @@ OFF_EMBLEM = OFF_CLAN + 16                             # v11: its MCC emblem (u1
 OFF_SPAWN = OFF_EMBLEM + 10                            # v12: spawn_at (16 x x, y, z, yaw f32), spawn_seq, spawn_done (16 u32)
 OFF_CHAT = OFF_SPAWN + 16 * 16 + 2 * 16 * 4            # v13: ui_up (u32: the bug report window open over a match), chat (char[64], unused)
 OFF_UI_UP = OFF_CHAT
+OFF_TRACK = OFF_CHAT + 4                               # (custom, Dec 5; was chat) aim_track: 16 u32 by bot slot (act)
 SIZE = OFF_CHAT + 4 + 64                               # = sizeof(hb_shared), native/shared.h static_assert 3622
 # (a bigger view of an older botcore's block still maps: Windows keeps it in whole 4 KB pages; its ui_up stays 0)
 OFF_GAME, OFF_DBG_SEQ, OFF_DBG, OFF_RAW_VALID, OFF_RAW, OFF_BIG = 804, 808, 812, 1068, 1072, 1328   # v7: 0x100-byte buffers
@@ -307,10 +308,18 @@ def spawn_at(m, index, x, y, z, yaw):
     struct.pack_into("<I", m, seq, struct.unpack_from("<I", m, seq)[0] + 1)   # publish last
 
 
-def act(m, slot, forward, strafe, yaw, pitch, buttons=0):
+def act(m, slot, forward, strafe, yaw, pitch, buttons=0, track=-1):
+    """track: (custom, Dec 5) the player index this view follows (shared.h aim_track: Reach carries it along him until
+    the next action), -1 none. Written before the action, whose seq is published last."""
     off = OFF_ACTIONS + slot * 24
     seq = struct.unpack_from("<I", m, off + 20)[0] + 1
+    struct.pack_into("<I", m, OFF_TRACK + slot * 4, track_word(seq, track))
     struct.pack_into("<4fII", m, off, forward, strafe, yaw, pitch, buttons, seq)
+
+
+def track_word(seq, track):
+    """shared.h aim_track: (seq & 0xFFFFFF) << 8 | (player index + 1), 0 for none."""
+    return ((seq & 0xFFFFFF) << 8 | (track + 1)) if 0 <= track < 16 else 0
 
 
 def main():

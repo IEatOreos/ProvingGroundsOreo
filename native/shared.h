@@ -164,7 +164,10 @@ struct hb_shared {
     // v13: reserved (once a typed chat line; kept so the offsets after it stay put). ui_up (was chat_seq): 1 while
     // the bug report window is open over a match (overlay.cpp), else 0
     uint32_t ui_up;
-    char     chat[64];
+    // (custom, Dec 5: was chat[64], unused) by bot slot, the player its action's view tracks: (that action's seq & 0xFFFFFF)
+    // << 8 | (player index + 1), 0 none. Written by the brain before the action (tools/botctl.py act), so a word whose
+    // seq is not the action's is an older one. Reach carries the view along him between brain passes (hb_carry_tick)
+    uint32_t aim_track[HB_MAX_PLAYERS];
 };
 #pragma pack(pop)
 static_assert(sizeof(hb_shared) == 3622, "shared memory layout changed: update tools/botctl.py (SIZE, OFF_*)");
@@ -229,4 +232,77 @@ static inline bool hb_set_zoom(uint32_t game, uint8_t* act, size_t size, uint32_
     if (!off || off + 2 > size) return false;
     *(int16_t*)(act + off) = hb_zoom_index(buttons);
     return true;
+}
+
+
+// (custom, Dec 5: the owner's "I want the aim to always be exactly how theyre set") the view kept on its man between brain
+// passes. The brain sends each bot's view once a pass and the game holds it every tick until the next: in a 4v4 the
+// median pass took 46 ms and 11.8% over 100 ms (logs/trace_reach_forge_halo_20261205-000918), and hits fell from 65% of
+// shots after quick passes to 32% after slow ones, the crosshair left where he was. The brain's aim already follows his
+// place every tick and re-judges only his velocity, lead and error at its tier's pace (brain/bot.py Aim.step), so
+// moving the aim point with his and our own motion since the action came keeps the tier's error and lead (offsets
+// from him) and only takes out the wait. Pure, so tested on its own (tools/test_aim_carry.py builds
+// native/test_aim_carry.cpp)
+#define HB_CARRY_TICKS 18          // game ticks (0.3 s at 60) a view is carried after its action; then held (a stall)
+#define HB_CARRY_TURN 0.15f        // rad a tick at most (9 rad/s: the hand's own limit on a target, Aim.step)
+#define HB_CARRY_JUMP 2.0f         // u in one tick: a teleport or respawn, not a move: carrying stops
+
+static inline float hb_wrap(float a) {
+    while (a > 3.14159265f) a -= 6.28318531f;
+    while (a < -3.14159265f) a += 6.28318531f;
+    return a;
+}
+
+// the view (yaw, pitch) along a line `range` long, its far end moved by dt and its eye by ds: the new angles to that end
+static inline void hb_aim_carry(float yaw, float pitch, float range, const float ds[3], const float dt[3], float* oy,
+                                float* op) {
+    float cp = cosf(pitch);
+    float vx = cp * cosf(yaw) * range + dt[0] - ds[0];
+    float vy = cp * sinf(yaw) * range + dt[1] - ds[1];
+    float vz = sinf(pitch) * range + dt[2] - ds[2];
+    float h = sqrtf(vx * vx + vy * vy);
+    *oy = yaw + hb_wrap(atan2f(vy, vx) - yaw);
+    *op = atan2f(vz, h > 1e-6f ? h : 1e-6f);
+}
+
+struct hb_carry {                  // one bot's carry
+    uint32_t seq, shooter, target, tick0;
+    float s0[3], t0[3], sp[3], tp[3], range, yaw, pitch;
+    int on;                        // 0 its action as sent, 1 carried, 2 held where the carry stopped
+};
+
+// This tick's view for a bot: seq its action's (a new one starts again from it), ok its action names a live man it
+// tracks and the bot is on foot (the caller's checks), shooter / target their objects (a new life: stop), s / t their
+// places now (the target's vehicle's when he rides), yaw / pitch its action's
+static inline void hb_carry_tick(hb_carry* c, uint32_t seq, int ok, uint32_t tick, uint32_t shooter, const float s[3],
+                                 uint32_t target, const float t[3], float yaw, float pitch, float* oy, float* op) {
+    *oy = yaw; *op = pitch;
+    if (seq != c->seq) {
+        float r = sqrtf((t[0] - s[0]) * (t[0] - s[0]) + (t[1] - s[1]) * (t[1] - s[1]) + (t[2] - s[2]) * (t[2] - s[2]));
+        c->seq = seq; c->shooter = shooter; c->target = target; c->tick0 = tick; c->range = r;
+        c->on = ok && r > 0.5f ? 1 : 0;
+        memcpy(c->s0, s, 12); memcpy(c->t0, t, 12); memcpy(c->sp, s, 12); memcpy(c->tp, t, 12);
+        c->yaw = yaw; c->pitch = pitch;
+        return;
+    }
+    if (c->on == 0) return;
+    if (c->on == 1) {
+        float jt = fabsf(t[0] - c->tp[0]) + fabsf(t[1] - c->tp[1]) + fabsf(t[2] - c->tp[2]);
+        float js = fabsf(s[0] - c->sp[0]) + fabsf(s[1] - c->sp[1]) + fabsf(s[2] - c->sp[2]);
+        if (!ok || shooter != c->shooter || target != c->target || tick - c->tick0 > HB_CARRY_TICKS ||
+            jt > HB_CARRY_JUMP || js > HB_CARRY_JUMP) {
+            c->on = 2;
+        } else {
+            float ds[3] = {s[0] - c->s0[0], s[1] - c->s0[1], s[2] - c->s0[2]};
+            float dt[3] = {t[0] - c->t0[0], t[1] - c->t0[1], t[2] - c->t0[2]};
+            float ny, np;
+            hb_aim_carry(yaw, pitch, c->range, ds, dt, &ny, &np);
+            float dy = hb_wrap(ny - c->yaw), dp = np - c->pitch;
+            dy = dy > HB_CARRY_TURN ? HB_CARRY_TURN : dy < -HB_CARRY_TURN ? -HB_CARRY_TURN : dy;
+            dp = dp > HB_CARRY_TURN ? HB_CARRY_TURN : dp < -HB_CARRY_TURN ? -HB_CARRY_TURN : dp;
+            c->yaw += dy; c->pitch += dp;
+            memcpy(c->sp, s, 12); memcpy(c->tp, t, 12);
+        }
+    }
+    *oy = c->yaw; *op = c->pitch;
 }

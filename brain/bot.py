@@ -303,6 +303,8 @@ def hull_between(snap, me, e, game=None):
 
 
 TREMOR = 0.0025                       # rad: the hand's wobble per tick while tracking a man (Aim.step)
+AIM_TRACK_R = 0.15   # rad: (custom, Dec 5) a view this near its plan's point on a man, no flick under way, is tracking
+                     # him: botcore carries it along him until the next pass (Aim.track_for, shared.h hb_carry_tick)
 COMMIT_S, COMMIT_WEAK_S = 6.0, 10.0   # a fight lasts until the target dies or is unseen this long (shield down: longer)
 # Demon's corner discipline (Bot.corner_plan) and read of where a man went (Bot.guess, brain/anticipate.py)
 GUESS_KEEP = 0.4                       # s a guess at one trace is kept before it is worked out again
@@ -2074,8 +2076,31 @@ class Aim:
         s.target = None
         s.focus = 0.0
 
-    def step(s, now, dt, me, target_id, tpos, tvel, aim_head, gun=None, origin=None, crouched=False, precise=False,
-             target_point=None, protected=False, splash_at_feet=True, shot_speed=None):
+    def step(s, now, dt, me, target_id, *args, **kw):
+        """This tick's view (_step), noted for track_for."""
+        out = s._step(now, dt, me, target_id, *args, **kw)
+        s.note(out, target_id)
+        return out
+
+    def note(s, out, target_id):
+        """(custom, Dec 5: the owner's "I want the aim to always be exactly how theyre set") The view this think sent
+        and the man it tracks: one with an id, no flick running, and the view within AIM_TRACK_R of the plan's point
+        (s.goal: his place with this tier's own lead and error). Swinging onto him or looking about, none."""
+        g = s.goal
+        on = (target_id is not None and s.flick is None and g is not None
+              and abs(wrap(out[0] - g[0])) <= AIM_TRACK_R and abs(out[1] - g[1]) <= AIM_TRACK_R)
+        s.out = (out[0], out[1], target_id if on else None)
+
+    def track_for(s, yaw, pitch):
+        """The player id the sent view (yaw, pitch) tracks, or None: only when this think's aim made exactly that view
+        (tools/live_bots.py clears s.out before each think). botcore then moves the aim point with his and our own
+        motion between passes (shared.h hb_carry_tick): the tier's error and lead stay, a slow pass no longer leaves
+        the crosshair where he was."""
+        o = getattr(s, "out", None)
+        return o[2] if o is not None and o[0] == yaw and o[1] == pitch else None
+
+    def _step(s, now, dt, me, target_id, tpos, tvel, aim_head, gun=None, origin=None, crouched=False, precise=False,
+              target_point=None, protected=False, splash_at_feet=True, shot_speed=None):
         # shot_speed: (custom, Nov 15) its shot's own speed (u/s) where it is not the gun's (Reach's Ghost bolts);
         # gun: what the shot comes out of when it is not the gun in hand (a vehicle's turret: vehicles.GUNNER_GUN);
         # origin: where that shot leaves (vehicles.gun_height), else the eye; crouched: the target is (his head and
@@ -2241,6 +2266,7 @@ class Aim:
         s.target, s.flick, s.focus = target_id, None, 1.0
         s.goal = angles_to(o, point + tvel * (lead_t + 0.05))
         s.goal_rate, s.goal_prev = 0.0, (s.goal[0], getattr(s, "now", 0.0))
+        s.note(s.goal, target_id)
         return s.goal
 
     def on_target(s, me, tpos, yaw=None, pitch=None, slack=1.0):

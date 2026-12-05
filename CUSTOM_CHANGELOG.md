@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Aim kept on its man between brain passes (botcore pg68), 2026-12-05
+
+- The owner, after a 4v4 against the Experimental runners: they "miss alot more than when I 1v1 them", then "I want the aim to always be exactly how theyre set. Play to their skill level". This is fix 2 of the four from that trace.
+- Cause: the brain sends each bot's view once a pass, and the game holds that view every tick until the next pass.
+  - The 4v4 (`logs/trace_reach_forge_halo_20261205-000918`) had a 46 ms median pass, and 11.8% of passes took over 100 ms. The 1v1 before it (`-20261204-235715`) had a 7 ms median and 0.5% over 100 ms.
+  - Firing commands at him whose crosshair had drifted past half his width (0.12 u) by the time the next command came: 33% in the 4v4, 10% in the 1v1. By how long the command was held, in the 4v4: under 60 ms 14%, 60-100 ms 56%, over 100 ms 78%.
+- The fix: botcore now moves the aim point with his motion and the bot's own motion every game tick until the next command.
+  - The brain's aim already follows his place every tick and re-judges only his velocity, lead and error at its tier's pace (`Aim.step`). The carry keeps those offsets and only removes the wait, so every tier keeps the aim it is set to.
+- Brain side:
+  - `brain/bot.py` `Aim.note` / `track_for`, `AIM_TRACK_R` 0.15 rad. A view counts as tracking a man only when this think's aim made exactly that view, no flick is under way, and the view is within 0.15 rad of the plan's point. Swings onto a man, looking about, and views changed after the aim are not carried.
+  - `tools/live_bots.py` `aim_track` sends that player, if alive, with the command. Traces show it as `trk`.
+- Link: `tools/botctl.py` `act(track=)` / `track_word`.
+  - It uses `shared.h` `aim_track`, the 64 unused bytes that were `chat`. The layout, size and mapping name are unchanged, so older botcore builds ignore the field.
+  - The brain writes it before the action, and it carries that action's seq.
+- Native side:
+  - `native/shared.h` `hb_carry_tick` / `hb_aim_carry`: the line to him, with its far end moved by his motion and its eye by ours.
+  - It turns at most 0.15 rad a tick (9 rad/s, the hand's own limit), and only while the bot is on foot.
+  - His place is his vehicle's when he rides.
+  - It stops (holds where it got to) after 18 ticks (0.3 s), on a new life, or on a jump over 2 u in one tick.
+  - `native/reach.cpp` `hr_carry_view` writes the carried view. `native/film.h` / `film.cpp` record the field so Theater replays it; films recorded before it still play.
+- Tests: `tools/test_aim_carry.py`, 10 tests: tracking a crossing man, error kept, own strafe, stall hold, untracked untouched, new action and new life, teleport, turn limit, wrap near pi. It builds and runs `native/test_aim_carry.cpp` with Visual Studio. All pass.
+- Brain pass time is unchanged (one comparison a bot).
+- Untested in game: needs an MCC restart so `botcore_pg68.dll` loads.
+
 ### Experimental runner, version 9: it shoots back, 2026-12-04
 
 - The owner: "Turn on their ability to shoot back now".

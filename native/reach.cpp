@@ -1658,6 +1658,28 @@ static void hr_film_check(uint8_t* tls, uint8_t* gg, const uint8_t* actions) {
     }
 }
 
+// (custom, Dec 5) each bot slot's view carried along the man it tracks between brain passes (shared.h hb_carry_tick)
+static hb_carry g_hr_carry[HB_MAX_PLAYERS];
+static uint32_t g_hr_carry_tick;
+
+// a bot's view this tick: its action's, carried along the man its brain named for it (shared.h aim_track) while it is on
+// foot and he lives; his place is his vehicle's when he rides (a seated unit's own place is its seat's)
+static void hr_carry_view(uint8_t* tls, int slot, uint32_t unit_h, uint8_t* unit, const hb_action& a, uint32_t track,
+                          uint32_t tick, float* yaw, float* pitch) {
+    int tgt = (int)(track & 0xFF) - 1;
+    bool ok = unit && tgt >= 0 && tgt < HB_MAX_PLAYERS && (track >> 8) == (a.seq & 0xFFFFFFu)
+              && *(uint32_t*)(unit + 0x14) == 0xFFFFFFFFu && hr_live(tls, tgt);
+    uint32_t th = ok ? *(uint32_t*)(hr_player(tls, tgt) + 0x28) : 0xFFFFFFFFu;
+    uint8_t* tu = th != 0xFFFFFFFFu ? hr_object(tls, th) : nullptr;
+    uint8_t* root = tu;
+    if (tu && *(uint32_t*)(tu + 0x14) != 0xFFFFFFFFu) root = hr_object(tls, *(uint32_t*)(tu + 0x14));
+    ok = ok && root;
+    static const float zero[3] = {0, 0, 0};
+    const float* sp = unit ? (const float*)(unit + 0x44) : zero;
+    const float* tp = ok ? (const float*)(root + 0x44) : zero;
+    hb_carry_tick(&g_hr_carry[slot], a.seq, ok ? 1 : 0, tick, unit_h, sp, th, tp, a.yaw, a.pitch, yaw, pitch);
+}
+
 static void __fastcall h_hr_update(uint8_t* actions) {
     if (g_shm) {
         g_shm->game_tick++;
@@ -1688,6 +1710,11 @@ static void __fastcall h_hr_update(uint8_t* actions) {
                 if (*(uint32_t*)(actions + 8) & 1) {        // player 0's action, for decoding
                     memcpy(g_shm->dbg_action, actions + 0x10, HR_ACTION);
                     g_shm->dbg_seq++;
+                }
+                {   // (a film rewound, or a new match: the carries start again)
+                    uint32_t t = *(uint32_t*)(gg + HR_GG_TICKS);
+                    if (t < g_hr_carry_tick) memset(g_hr_carry, 0, sizeof g_hr_carry);
+                    g_hr_carry_tick = t;
                 }
                 for (int i = 0; i < HB_MAX_PLAYERS; i++) {
                     int index = fr->index[i];               // this tick's input, frozen (film.cpp: a film replays it)
@@ -1761,8 +1788,14 @@ static void __fastcall h_hr_update(uint8_t* actions) {
                     if (b & HB_BTN_FIRE) flags |= 0x40000000;
                     *(uint32_t*)(act + 0x08) = flags;
                     *(uint32_t*)(act + 0x0C) = 0;
-                    *(float*)(act + 0x10) = a.yaw;
-                    *(float*)(act + 0x14) = a.pitch;
+                    float vy = a.yaw, vp = a.pitch;
+                    __try {
+                        hr_carry_view(tls, i, *(uint32_t*)(hr_player(tls, index) + 0x28), unit, a, fr->track[i],
+                                      *(uint32_t*)(gg + HR_GG_TICKS), &vy, &vp);
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER) { vy = a.yaw; vp = a.pitch; }
+                    *(float*)(act + 0x10) = vy;
+                    *(float*)(act + 0x14) = vp;
                     *(float*)(act + 0x18) = 0.0f;
                     *(float*)(act + 0x1C) = a.forward;
                     *(float*)(act + 0x20) = a.strafe;
