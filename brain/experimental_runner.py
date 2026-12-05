@@ -65,6 +65,13 @@ over RUN_TOWARD_S drops that spot at once (runner_scores).
 
 Version 7, the owner: "Remove or turn off the grenade while running away": the toss between it and him is off
 (RUN_NADES False); it throws no grenade at all (runner_act). The code stays, behind the switch.
+
+Version 8, the owner: "if its week or abandoning/running, try to keep it away from open areas. Too many times its
+caught in the open. Have it always try to have an exit plan". In his latest hunt its fatal fights began a little more in
+the open than where it stood (openness median 0.39 against 0.35; 3 of 9 past its most open quarter). A spot's and its
+route's openness (_openness: how much ground round a square has a line to it, kept per square) take from its score,
+1.6 times as much weak (under RUN_WEAK shield), chased or breaking his line; and a spot with cover in more directions
+round it (_exits) scores more.
 """
 import json
 import math
@@ -115,6 +122,14 @@ RUN_SEEN_R = 5.0                    # u: ... and a spot this near it is an obvio
 RUN_DENSE_R = 3.0                   # u: cover spots this near a spot: "loads of cover"
 RUN_ROUTE_STEP = 1.5                # u: a route's samples (straight)
 RUN_TOP = 8                         # the best this many by the quick score have their route judged
+RUN_OPEN_CELL = 2.0                 # u: (v8) the squares its openness is kept by
+RUN_OPEN_RINGS = (6.0, 12.0)        # u: (v8) ... the ground this far round a square that has a line to it
+RUN_OPEN_DIRS = 8
+RUN_OPEN_PRIOR = 0.33               # (v8) a square not measured yet (Asylum's median where it stood: 0.29-0.35)
+RUN_OPEN_BUDGET = 4                 # (v8) squares measured a pick at most (up to about 8 ms each; kept after)
+RUN_EXIT_RING = (4.0, 10.0)         # u: (v8) cover this far round a spot, by RUN_EXIT_SECTORS directions: its exits
+RUN_EXIT_SECTORS = 8
+RUN_WEAK = 0.5                      # (v8) its shield under this: weak, the open counts more
 RUN_NADES = False                   # (v7, the owner: "Remove or turn off the grenade while running away") the toss is off
 RUN_NADE_EVERY = 8.0                # s
 RUN_NADE_R = (4.0, 20.0)            # u: he is this far off for a grenade between
@@ -287,12 +302,16 @@ def _sees(T, a, b):
 
 
 def _exposure(T, a, b, pts):
-    """The share of a straight walk a-b's samples a man at pts has a line to."""
+    """The share of a straight walk a-b's samples a man at pts has a line to. (v8) By the grid's quick solid line: a
+    rough score of the way (exact sight there cost 77% of a pick, 50-150 ms); the spot itself is judged by sight."""
     n = max(2, int((b - a).flat() / RUN_ROUTE_STEP))
     hit = 0
     for i in range(1, n + 1):
         q = a + (b - a) * (i / n)
-        if _open_to(T, q, pts):
+        try:
+            if any(T.los(x, q) for x in pts):
+                hit += 1
+        except Exception:
             hit += 1
     return hit / n
 
@@ -322,7 +341,62 @@ def _route_away(T, pos, spot, hunter):
     return min((q - hunter).flat() for q in steps) >= d0 - 0.5
 
 
-def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
+_OPEN = {}
+
+
+def _openness(T, lay_name, p, budget=None):
+    """(v8, the owner: "keep it away from open areas. Too many times its caught in the open") The share of the ground
+    round p's RUN_OPEN_CELL square, in RUN_OPEN_DIRS directions at RUN_OPEN_RINGS, that has a line to it (a solid line:
+    the grid, quick): 0 shut in, 1 open all round. Kept per layout and square; a square not measured yet, its pick's
+    budget spent, reads RUN_OPEN_PRIOR."""
+    key = (lay_name, math.floor(p.x / RUN_OPEN_CELL), math.floor(p.y / RUN_OPEN_CELL), math.floor(p.z / RUN_OPEN_CELL))
+    if key in _OPEN:
+        return _OPEN[key]
+    if budget is not None:
+        if budget["left"] <= 0:
+            return RUN_OPEN_PRIOR
+        budget["left"] -= 1
+    seen = tot = 0
+    for r in RUN_OPEN_RINGS:
+        for i in range(RUN_OPEN_DIRS):
+            a = i * 2.0 * math.pi / RUN_OPEN_DIRS
+            q = Vec(p.x + math.cos(a) * r, p.y + math.sin(a) * r, p.z)
+            try:
+                fz = T.nav_z(q.x, q.y, q.z) if hasattr(T, "nav_z") else q.z
+            except Exception:
+                fz = None
+            if fz is None or abs(fz - p.z) > 3.0:
+                continue                                    # (no floor there: nobody stands there)
+            tot += 1
+            try:
+                if T.los(Vec(q.x, q.y, fz), p):
+                    seen += 1
+            except Exception:
+                pass
+    v = _OPEN[key] = (seen / tot) if tot else 0.0
+    return v
+
+
+def _route_open(T, lay_name, a, b, budget=None):
+    """(v8) The mean openness of a straight walk a-b's squares, every RUN_OPEN_CELL."""
+    n = max(1, int((b - a).flat() / RUN_OPEN_CELL))
+    return sum(_openness(T, lay_name, a + (b - a) * (i / n), budget) for i in range(1, n + 1)) / n
+
+
+def _exits(cs, spot):
+    """(v8, "Have it always try to have an exit plan") The share of RUN_EXIT_SECTORS directions round spot with cover
+    RUN_EXIT_RING off: more than one way on from there."""
+    import numpy as np
+    dx, dy = cs[:, 0] - spot.x, cs[:, 1] - spot.y
+    d = np.hypot(dx, dy)
+    m = (d >= RUN_EXIT_RING[0]) & (d <= RUN_EXIT_RING[1]) & (np.abs(cs[:, 2] - spot.z) < RUN_DZ)
+    if not m.any():
+        return 0.0
+    sec = np.floor((np.arctan2(dy[m], dx[m]) + math.pi) / (2 * math.pi) * RUN_EXIT_SECTORS).astype(int) % RUN_EXIT_SECTORS
+    return len(set(sec.tolist())) / RUN_EXIT_SECTORS
+
+
+def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
     """The hiding place (spot, why). mode "break": the nearest hidden spot on the way away from him; "relocate": a far
     one, hidden from where he is and is heading, by the route he has least line on; "rest": the safest it knows."""
     import numpy as np
@@ -347,6 +421,8 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
             if any(now - t <= RUN_BAD_S and (spot - p).flat() < RUN_AT for t, p in bad):
                 continue                                    # (it stood there in his sight a moment ago)
             walk = (spot - me.pos).flat()
+            if mode == "relocate" and walk < RUN_FAR_MIN:
+                continue                                    # (v8: moving on means leaving; none far: straight away)
             if now_pts:
                 far = min((spot - q).flat() for q in now_pts)
                 if far < RUN_TOO_CLOSE:
@@ -369,6 +445,7 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
                 s += 0.8 * cos + 0.8 * min(far, 25.0) / 25.0   # (v6: straight away from him, the farthest)
             dense = int((np.hypot(cs[:, 0] - spot.x, cs[:, 1] - spot.y) < RUN_DENSE_R).sum())
             s += 0.3 * min(dense, 30) / 30.0
+            s += 0.4 * _exits(cs, spot)                     # (v8: cover in several directions: an exit plan)
             if any(now - t <= RUN_SEEN_KEEP and (spot - p).flat() < RUN_SEEN_R for t, p in seen_at):
                 s -= 0.3 if mode == "break" else 0.8        # (where he saw it: the obvious place)
             s += 0.5 * escape_rate(lay, spot) - 0.5 * min(danger(lay, spot), 2.0) / 2.0
@@ -376,6 +453,8 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
             scored.append((s, spot))
     scored.sort(key=lambda x: -x[0])
     judged = []
+    budget = {"left": RUN_OPEN_BUDGET}
+    lay_name = (bot.map or {}).get("name") or "?"
     for s, spot in scored:
         if len(judged) >= RUN_TOP:
             break
@@ -383,22 +462,33 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
             continue                                        # (he has a line to it)
         if pts:                                             # (the best RUN_TOP hidden ones: their routes judged)
             s -= (0.6 if mode == "break" else 1.0) * _exposure(T, me.pos, spot, pts)
+        w = 1.6 if (weak or chased or mode == "break") else 1.0     # (v8: weak or chased, the open counts more)
+        s -= w * (0.6 * _openness(T, lay_name, spot, budget) + 0.8 * _route_open(T, lay_name, me.pos, spot, budget))
         judged.append((s, spot))
     judged.sort(key=lambda x: -x[0])
     for s, spot in judged:
         if not chased or _route_away(T, me.pos, spot, hunter):
             return spot, mode                               # (v6: its walk does not start toward him)
-    if now_pts and not chased:
-        try:
-            q = bot.break_point(me, now_pts, None)
-        except Exception:
-            q = None
+    if now_pts:
+        q = None
+        if not chased:                                      # (v6: break_point's spot may lie toward him)
+            try:
+                q = bot.break_point(me, now_pts, None)
+            except Exception:
+                q = None
         if q is not None:
             return q, "out of sight"
         c = Vec(sum(p.x for p in now_pts) / len(now_pts), sum(p.y for p in now_pts) / len(now_pts), me.pos.z)
         away = me.pos - c
         n = away.flat() or 1.0
-        return me.pos + Vec(away.x / n * 6.0, away.y / n * 6.0, 0.0), "away"
+        base = math.atan2(away.y, away.x)
+        best, best_o = None, 9.0
+        for k in (0.0, -0.5, 0.5, -1.0, 1.0):               # (v8: within 60 degrees of straight away, the least open)
+            q = me.pos + Vec(math.cos(base + k) * 6.0, math.sin(base + k) * 6.0, 0.0)
+            o = _openness(T, lay_name, q, {"left": 1}) + 0.05 * abs(k)
+            if o < best_o:
+                best, best_o = q, o
+        return best, "away"
     return me.pos, "stay"
 
 
@@ -447,7 +537,7 @@ def runner_scores(bot, now, me, snap, scores, seen):
              or (mode == "relocate" and now - st["spot_t"] > RUN_REPICK)
              or (threats and (min((spot - p).flat() for p, _ in threats) < RUN_TOO_CLOSE or _open_to(T, spot, pts))))
     if stale:
-        spot, why = pick(bot, now, me, threats, mode, st["seen_at"], bad=st["bad"])
+        spot, why = pick(bot, now, me, threats, mode, st["seen_at"], bad=st["bad"], weak=me.shield < RUN_WEAK)
         st["spot"], st["spot_t"] = spot, now
         bot.note(f"runner: {why}, {len(threats)} known" + (", he pushes" if push else ""))
     st["mode"] = mode

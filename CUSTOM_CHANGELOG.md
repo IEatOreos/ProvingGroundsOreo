@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Experimental runner, version 8: out of the open, with an exit plan, 2026-12-04
+
+- The owner: "if its week or abandoning/running, try to keep it away from open areas. Too many times its caught in the open. Have it always try to have an exit plan I guess".
+- Measured on his latest hunt (`logs/trace_reach_forge_halo_20261204-192452`). Openness is the share of the ground round a spot, 6-18 u off, that has a line to it.
+  - Its fatal fights began a little more in the open than where it usually stood: median 0.39 against 0.35, and 3 of 9 past its most open quarter.
+  - Counting painted cover spots nearby showed no difference; long sightlines do.
+- `brain/experimental_runner.py`:
+  - **Openness kept per square:** `_openness` measures the 2 u square's ground in 8 directions at 6 and 12 u, by the grid's quick line. It is kept per layout and square, at most 4 new squares a pick; one not measured yet reads 0.33.
+  - **Out of the open:** a spot's openness (x 0.6) and its route's (`_route_open`, x 0.8) take from its score. They count 1.6 times as much when it is weak (under half shield), chased, or breaking his line.
+  - **An exit plan:** `_exits` is the share of 8 directions round a spot with cover 4-10 u off, x 0.4.
+  - **Moving on means leaving:** when his dot pushes, spots under 8 u off are not taken; none far gives the walk away.
+  - **The away walk avoids the open:** it tries 5 headings within 60 degrees of straight away and takes the least open.
+  - **Fixed from version 6:** chased with no spot, it returned "stay" instead of walking away.
+  - **Cost:** route exposure uses the grid's quick line, not exact sight. That check was 77% of a pick's time; picks went from a 51 ms median (147 ms at most) to 15 ms (48 ms). The spot itself is still judged by sight.
+- On his positions, Asylum's terrain:
+  - relocations go 9-23 u to spots of openness 0.07-0.27 (where it stood: 0.12-0.40), by routes 0.08-0.24;
+  - the walk away now has openness 0.00-0.40, against 0.33-0.60 for straight away.
+- Validation:
+  - `tools/test_experimental_runner.py` (33 tests). New `OpenTests` (5): openness shut in, open, kept and budgeted; exits; the less open spot and route; moving on means leaving; the away walk takes the least open way.
+  - `test_experimental_*` (87) pass. The full suite: 2273 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Experimental runner, version 7: no grenade while it runs, 2026-12-04
 
 - The owner: "Remove or turn off the grenade while running away."

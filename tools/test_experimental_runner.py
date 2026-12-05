@@ -158,6 +158,67 @@ class AwayTests(Base):
         self.assertTrue(any((p - first).flat() < 0.01 for _, p in b._run["bad"]))
 
 
+class SeeAll(OpenGround):
+    def los(s, a, b, mode=None):
+        return True
+
+
+class OpenTests(Base):
+    """(v8) The owner: "keep it away from open areas ... Have it always try to have an exit plan"."""
+
+    def setUp(self):
+        super().setUp()
+        self.open_was = dict(R._OPEN)
+        R._OPEN.clear()
+
+    def tearDown(self):
+        R._OPEN.clear()
+        R._OPEN.update(self.open_was)
+        super().tearDown()
+
+    def test_openness_shut_in_open_kept_and_budgeted(self):
+        self.assertEqual(R._openness(OpenGround([]), "t", Vec(0, 0, 0)), 0.0)
+        self.assertEqual(R._openness(SeeAll([]), "t", Vec(10, 10, 0)), 1.0)
+        self.assertEqual(R._openness(OpenGround([]), "t", Vec(10.5, 10.5, 0)), 1.0)    # (the same square: kept)
+        self.assertEqual(R._openness(SeeAll([]), "t", Vec(40, 40, 0), {"left": 0}), R.RUN_OPEN_PRIOR)
+
+    def test_exits(self):
+        ring = [(6.0, 0.0, 0.0), (0.0, 6.0, 0.0), (-6.0, 0.0, 0.0), (0.0, -6.0, 0.0)]
+        cs = OpenGround(ring).cover_spots
+        self.assertEqual(R._exits(cs, Vec(0, 0, 0)), 0.5)                              # (4 of 8 directions)
+        self.assertEqual(R._exits(OpenGround(ring[:1]).cover_spots, Vec(0, 0, 0)), 0.125)
+
+    def test_the_less_open_spot_and_route(self):
+        b, me, foe, snap = self.on_him()
+        b._terrain = OpenGround([(-6.0, 6.0, 0.0), (-6.0, -6.0, 0.0)])
+        orig = R._openness
+        R._openness = lambda T, lay, p, budget=None: 0.9 if p.y > 0.5 else 0.0
+        self.addCleanup(setattr, R, "_openness", orig)
+        spot, why = R.pick(b, 50.0, me, [(Vec(10, 0, 0), Vec(10, 0, 0))], "relocate", rng=random.Random(1), weak=True)
+        self.assertEqual(spot, Vec(-6.0, -6.0, 0.0))
+
+    def test_moving_on_means_leaving(self):
+        b, me, foe, snap = self.on_him()
+        b._terrain = OpenGround([(1.0, 0.0, 0.0)])                                     # (only 3 u off)
+        spot, why = R.pick(b, 50.0, me, [(Vec(10, 0, 0), Vec(10, 0, 0))], "relocate", rng=random.Random(1))
+        self.assertEqual(why, "away")
+        self.assertGreater((spot - Vec(10, 0, 0)).flat(), (me.pos - Vec(10, 0, 0)).flat())
+        b._terrain = OpenGround([(1.0, 0.0, 0.0), (-8.0, 0.0, 0.0)])
+        spot, why = R.pick(b, 50.0, me, [(Vec(10, 0, 0), Vec(10, 0, 0))], "relocate", rng=random.Random(1))
+        self.assertEqual(spot, Vec(-8.0, 0.0, 0.0))
+
+    def test_the_away_walk_takes_the_least_open_way(self):
+        b, me, foe, snap = self.on_him()
+        b._terrain = OpenGround([])
+        orig = R._openness
+        R._openness = lambda T, lay, p, budget=None: 0.9 if p.y > -1.0 else 0.0
+        self.addCleanup(setattr, R, "_openness", orig)
+        spot, why = R.pick(b, 50.0, me, [(Vec(10, 0, 0), Vec(10, 0, 0))], "relocate", rng=random.Random(1))
+        self.assertEqual(why, "away")
+        self.assertLess(spot.y, -1.0)                                                  # (off the open line)
+        self.assertGreater(R._away_cos(me.pos, spot, Vec(10, 0, 0)), 0.4)
+
+
 class ActTests(Base):
     def test_never_a_shot_or_melee(self):
         b, me, foe, snap = self.on_him()
