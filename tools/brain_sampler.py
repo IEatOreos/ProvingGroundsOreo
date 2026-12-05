@@ -12,8 +12,8 @@ total and by self time, and the commonest stacks (the brain's own frames, innerm
 usage (tools/live_bots.py): s = Sampler(path); s.start(); each pass: s.tick = time.time(); at the end: s.stop()
 
 (custom, Dec 5: fix 3 of the owner's 4v4, "measure first") The bots think on threads (brain/threads.py, "think..."), so
-the main thread mostly waits on them (97% of its slow-pass samples) and their own think times are wall clock under one
-lock, the others' turns included. So each sample also reads every brain thread's own CPU time (the main thread's and the
+the main thread mostly waits on them (97% of its slow-pass samples) and their own think times are wall clock, the other
+threads sharing the cores (the free-threaded Python 3.14t: no lock). So each sample also reads every brain thread's own CPU time (the main thread's and the
 think threads', Windows GetThreadTimes: CPU_PREFIXES) and gives what each used since the last look to the stack it is in
 now: where the brain's CPU goes, all bots together ("== every brain thread by its own CPU").
 """

@@ -20,7 +20,7 @@
 - Worker processes for planning: not built.
   - The only planning cleanly separable is the runners' picks, about 46 ms of CPU a second in that 4v4 (about 5%), now spread by fix 1.
   - A worker would need its own terrain and the runner's learned data.
-  - Where the rest of the brain's CPU goes was unknown: the sampler watched only the main thread (97% waiting on the think threads), and the perf rows' think times are wall clock under one lock.
+  - Where the rest of the brain's CPU goes was unknown: the sampler watched only the main thread (97% waiting on the think threads), and the perf rows' think times are wall clock, the other bots' threads and the helpers sharing the cores (the brain runs on the free-threaded Python 3.14t, no lock: corrected Dec 5, it read "under one lock").
 - `tools/brain_sampler.py`: each sample also reads every brain thread's own CPU (the main thread's and the "think" pool's, Windows `GetThreadTimes`) and gives it to the stack each is in.
   - The brain profile gets "== every brain thread by its own CPU": by thread, total, self and stacks.
   - The next live match shows which work is worth another process.
@@ -37,7 +37,7 @@
   - Every Experimental decides every pass (Demon's decide, 0.01 s).
   - Each runner decision checked its current spot against every man it knew, with exact sight: 2.33 ms a check (3.5 men known), 69 a second for four runners. That is 161 ms of checks every second, about 3.5 times what all its picks cost (about 46 ms a second).
   - A relocate pick took 85 ms (median; p90 131, max 207) inside one bot's think, so that whole pass waited on it.
-  - The think times in the trace's perf rows are wall clock on threads sharing Python's lock, so they include waits for the other bots. They do not show a bot's own cost.
+  - The think times in the trace's perf rows are wall clock, with the other bots' threads and the route helpers sharing the cores, so they do not show a bot's own cost exactly. (Corrected Dec 5: this read "sharing Python's lock"; the brain runs on the free-threaded Python 3.14t, no lock. A pass still ends with its slowest think, so a pick in one think holds up the pass.)
 - `brain/experimental_runner.py`:
   - **The spot's check at its own pace:** `_spot_open`, every `RUN_SPOT_CHECK_S` 0.2 s, and at once for a new spot or a new count of men. Seen, it still breaks at once: that comes from its eyes (`spotted`).
     - Replayed: 69 checks a second down to 18.6, about 118 ms of brain time a second saved in that 4v4.
