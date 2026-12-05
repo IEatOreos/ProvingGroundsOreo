@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Experimental runner, version 6: always away from him, 2026-12-04
+
+- Two games:
+  - Noble (C2IR) hunted the runner and the owner for 45 minutes (`logs/trace_reach_forge_halo_20261204-181028`). The runner died 23 times (median life 52 s, mean 113 s, longest 509 s); the owner died 35 (median 30 s). About 85% of its escapes lived, and its crouch now shows in game (38% of its rows).
+  - Then the owner hunted it (`logs/trace_reach_forge_halo_20261204-191342`, 9 kills in 4 minutes). The owner: "Around 8:16 I was chasing it, and it decided to turn around and walk to me instead of moving away from me ... Always have it moving away from me on radar".
+- At 8:16 his radar dot was live the whole time.
+  - It picked spots to the east, away from him, but the walk to them bent west round a wall, toward him.
+  - Once he was 1-5 u from it, its "away" test let in a spot past him, because almost every spot is farther from him than it stands.
+  - It walked into him.
+- `brain/experimental_runner.py`, with a man known within 20 u (`RUN_CHASE_R`):
+  - A spot must lie within 90 degrees of straight away from him, none on his side (`_away_cos`).
+  - Straight away and the farthest score most.
+  - The route's first 3 u (the nav's path, `_route_away`) may not bring it nearer him, else the next spot is taken.
+  - Walking at him faster than 1 u/s over 0.6 s drops its spot at once and picks again.
+  - `break_point`, which can lie anywhere, is not used while he is that near.
+- On his positions at 8:16: every pick heads away (cosine +0.23 to +0.98), no route starts toward him, and the spots end 8-31 u from him.
+- Validation:
+  - `tools/test_experimental_runner.py` (27 tests). New `AwayTests` (3): straight away over a farther spot past him; a route that bends toward him is not taken; walking at him drops the spot.
+  - `test_experimental_*` (81) pass. The full suite: 2267 tests, the same 3 failures as before, none in these rules.
+- Untested in game.
+
 ### Survive: a goal of its own (the runner's), and observed for fighting Experimental, 2026-12-04
 
 - The owner: "Not a new ability But like a new way to observe them so we can tie this to when they should chose this over retreating or fighting". He chose "runner only" (fighting bots score it but do not act on it yet).

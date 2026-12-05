@@ -54,6 +54,14 @@ chose this over retreating or fighting"; "runner only"): its goal is "survive" (
 fights on the way. Bot.act walks a survive goal as it does any errand, no aim on the man and no pre-nade, and on its
 spot watches out of its cover as a retreat does. Fighting Experimental (the switch off) scores survive in the shadow
 (shadow_survive): written to its think rows' flags, shown by tools/observer.py, acted on by nothing yet.
+
+Version 6, from the owner hunting it (logs/trace_reach_forge_halo_20261204-191342, at 8:16 on the clock: "it decided to
+turn around and walk to me instead of moving away from me ... Always have it moving away from me on radar"). His dot
+was live the whole time; its spots to the east were right, but the walk bent west round a wall, toward him, and once he
+was on it "away" (a spot farther from him than it stands) let in spots past him. With a man known within RUN_CHASE_R
+(_away_cos, _route_away): a spot within 90 degrees of straight away from him, none on his side; straight away and the
+farthest score most; the route's first RUN_ROUTE_U may not bring it nearer him (else the next spot); and walking at him
+over RUN_TOWARD_S drops that spot at once (runner_scores).
 """
 import json
 import math
@@ -90,6 +98,11 @@ RUN_PUSH = 1.0                      # u: his dot this much nearer in RUN_PUSH_S:
 RUN_PUSH_S = 1.5
 RUN_REPICK = 3.0                    # s: otherwise
 RUN_AT = 1.0                        # u: on its spot
+RUN_CHASE_R = 20.0                  # u: (v6) a man known this near: every move goes away from him
+RUN_AWAY_COS = 0.0                  # (v6) ... a spot within 90 degrees of straight away from him, none on his side
+RUN_ROUTE_U = 3.0                   # u: (v6) the route's first this much may not bring it nearer him
+RUN_TOWARD = 1.0                    # u/s: (v6) walking at him this fast over RUN_TOWARD_S: that spot is dropped
+RUN_TOWARD_S = 0.6
 RUN_BAD_S = 4.0                     # s: a spot it stood on in his sight is not taken again this long
 RUN_SEEN_MOVE = 0.5                 # s: seen this lately, it neither slows on its spot nor crouches
 RUN_GAP_S = 1.5                     # s: no tick this long (the brain skips the dead): a death
@@ -280,6 +293,31 @@ def _exposure(T, a, b, pts):
     return hit / n
 
 
+def _away_cos(pos, spot, hunter):
+    """(v6) The cosine between the way to spot and straight away from hunter (1 dead away, 0 sideways, -1 at him)."""
+    if hunter is None:
+        return 0.0
+    ax, ay = spot.x - pos.x, spot.y - pos.y
+    bx, by = pos.x - hunter.x, pos.y - hunter.y
+    na, nb = math.hypot(ax, ay), math.hypot(bx, by)
+    if na < 1e-6 or nb < 1e-6:
+        return 0.0
+    return (ax * bx + ay * by) / (na * nb)
+
+
+def _route_away(T, pos, spot, hunter):
+    """(v6) Does the walk to spot keep off him for its first RUN_ROUTE_U (the nav's route, not the straight line: the
+    one at 8:16 bent round a wall toward the owner)? True when the route cannot be read."""
+    try:
+        steps = T.path_ahead(pos, spot, n=int(RUN_ROUTE_U / 0.25) + 1, limit=RUN_ROUTE_U * 2.0 + 4.0)
+    except Exception:
+        return True
+    if not steps:
+        return True
+    d0 = (pos - hunter).flat()
+    return min((q - hunter).flat() for q in steps) >= d0 - 0.5
+
+
 def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
     """The hiding place (spot, why). mode "break": the nearest hidden spot on the way away from him; "relocate": a far
     one, hidden from where he is and is heading, by the route he has least line on; "rest": the safest it knows."""
@@ -289,6 +327,8 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
     rng = rng or getattr(bot, "rng", None)
     now_pts = [p for p, _ in threats]
     pts = now_pts + ([h for _, h in threats] if mode == "relocate" else [])
+    hunter = min(now_pts, key=lambda q: (q - me.pos).flat()) if now_pts else None
+    chased = hunter is not None and (hunter - me.pos).flat() < RUN_CHASE_R
     cs = getattr(T, "cover_spots", None)
     scored = []
     if cs is not None and len(cs):
@@ -308,8 +348,11 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
                 if far < RUN_TOO_CLOSE:
                     continue
                 away = 1.0 if all((spot - q).flat() >= (me.pos - q).flat() - 0.5 for q in now_pts) else 0.0
+                cos = _away_cos(me.pos, spot, hunter)
+                if chased and cos < RUN_AWAY_COS:
+                    continue                                # (v6: on his side of it: toward him)
             else:
-                far, away = RUN_R, 1.0
+                far, away, cos = RUN_R, 1.0, 0.0
             if mode == "break":
                 s = -1.2 * walk / 8.0 + 0.4 * min(far, 20.0) / 20.0 + 0.5 * away
             else:
@@ -318,6 +361,8 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
                     s += 0.25                               # (a floor up or down)
                 if now_pts and min(abs(spot.z - q.z) for q in now_pts) > 1.5:
                     s += 0.2                                # (not his floor)
+            if chased:
+                s += 0.8 * cos + 0.8 * min(far, 25.0) / 25.0   # (v6: straight away from him, the farthest)
             dense = int((np.hypot(cs[:, 0] - spot.x, cs[:, 1] - spot.y) < RUN_DENSE_R).sum())
             s += 0.3 * min(dense, 30) / 30.0
             if any(now - t <= RUN_SEEN_KEEP and (spot - p).flat() < RUN_SEEN_R for t, p in seen_at):
@@ -326,20 +371,20 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=()):
             s += rng.uniform(0.0, RUN_EXPLORE) if rng else 0.0
             scored.append((s, spot))
     scored.sort(key=lambda x: -x[0])
-    best, best_s, judged = None, -1e9, 0
+    judged = []
     for s, spot in scored:
-        if judged >= RUN_TOP:
+        if len(judged) >= RUN_TOP:
             break
         if pts and _open_to(T, spot, pts):
             continue                                        # (he has a line to it)
-        judged += 1                                         # (the best RUN_TOP hidden ones: their routes judged)
-        if pts:
+        if pts:                                             # (the best RUN_TOP hidden ones: their routes judged)
             s -= (0.6 if mode == "break" else 1.0) * _exposure(T, me.pos, spot, pts)
-        if s > best_s:
-            best, best_s = spot, s
-    if best is not None:
-        return best, mode
-    if now_pts:
+        judged.append((s, spot))
+    judged.sort(key=lambda x: -x[0])
+    for s, spot in judged:
+        if not chased or _route_away(T, me.pos, spot, hunter):
+            return spot, mode                               # (v6: its walk does not start toward him)
+    if now_pts and not chased:
         try:
             q = bot.break_point(me, now_pts, None)
         except Exception:
@@ -381,6 +426,17 @@ def runner_scores(bot, now, me, snap, scores, seen):
     pts = [p for p, _ in threats] + ([h for _, h in threats] if mode == "relocate" else [])
     st.setdefault("bad", [])
     failed = spotted and seen and spot is not None and (me.pos - spot).flat() < RUN_AT
+    st["track"] = [x for x in st.get("track", []) if now - x[0] <= RUN_TOWARD_S * 1.5] + [(now, me.pos)]
+    if threats and spot is not None and not failed:
+        hunter = min((p for p, _ in threats), key=lambda q: (q - me.pos).flat())
+        t0, p0 = st["track"][0]
+        if (hunter - me.pos).flat() < RUN_CHASE_R and now - t0 >= RUN_TOWARD_S * 0.8:
+            dx, dy = hunter.x - me.pos.x, hunter.y - me.pos.y
+            n = math.hypot(dx, dy) or 1.0
+            toward = ((me.pos.x - p0.x) * dx + (me.pos.y - p0.y) * dy) / n / (now - t0)
+            if toward > RUN_TOWARD:                     # (v6: walking at him: that spot's way is through him)
+                failed = True
+                bot.note(f"runner: walking at him ({toward:.1f} u/s), another spot")
     if failed:                                          # (on its spot and he still sees it: no hiding place)
         st["bad"] = [x for x in st["bad"] if now - x[0] <= RUN_BAD_S] + [(now, spot)]
     stale = (spot is None or failed or mode != st["mode"] and mode != "rest"

@@ -110,6 +110,54 @@ class GoalTests(Base):
         self.assertEqual(spot, Vec(-12.0, 6.0, 0.0))
 
 
+class OpenGround:
+    """No walls: every spot hidden from him (los False), straight routes unless bent."""
+
+    def __init__(s, spots, bend=None):
+        s.cover_spots = np.array([list(p) + [1.0, 0.0] for p in spots])
+        s.bend = bend
+
+    def los(s, a, b, mode=None):
+        return False
+
+    def path_ahead(s, a, b, n=80, **kw):
+        if s.bend is not None:
+            return [a + s.bend * (0.25 * (i + 1)) for i in range(n)]
+        d = b - a
+        u = d.norm()
+        return [a + u * (0.25 * (i + 1)) for i in range(min(n, int(d.flat() / 0.25)))]
+
+    def walkable(s, p):
+        return True
+
+
+class AwayTests(Base):
+    """(v6) The owner at 8:16: "it decided to turn around and walk to me instead of moving away from me"."""
+
+    def test_straight_away_over_a_farther_spot_on_his_side(self):
+        b, me, foe, snap = self.on_him()
+        past_him = Vec(12.0, 6.5, 0.0)                              # (6.5 u past him: "farther from him than it")
+        away = Vec(-4.0, 0.0, 0.0)
+        b._terrain = OpenGround([(12.0, 6.5, 0.0), (-4.0, 0.0, 0.0)])
+        spot, why = R.pick(b, 50.0, me, [(Vec(10, 0, 0), Vec(10, 0, 0))], "relocate", rng=random.Random(1))
+        self.assertEqual(spot, away)
+
+    def test_a_route_that_bends_toward_him_is_not_taken(self):
+        him = Vec(10.0, 0.0, 0.0)
+        bent = OpenGround([], bend=Vec(1.0, 0.0, 0.0))             # (its first steps east, at him)
+        self.assertFalse(R._route_away(bent, Vec(4.0, 0.0, 0.0), Vec(-4.0, 0.0, 0.0), him))
+        self.assertTrue(R._route_away(OpenGround([]), Vec(4.0, 0.0, 0.0), Vec(-4.0, 0.0, 0.0), him))
+
+    def test_walking_at_him_drops_the_spot(self):
+        b, me, foe, snap = self.on_him(seen=False, spots=(HIDDEN, FAR_HIDDEN))
+        b.per.beliefs[1] = Belief(Vec(10, 0, 0), Vec(), 50.0, False, "radar")
+        first = decide(b, me, snap, 50.0)[1]
+        me.pos = Vec(5.5, 0.0, 0.0)                                 # (1.5 u at him in 0.6 s)
+        b.per.beliefs[1] = Belief(Vec(10, 0, 0), Vec(), 50.6, False, "radar")
+        decide(b, me, snap, 50.6)
+        self.assertTrue(any((p - first).flat() < 0.01 for _, p in b._run["bad"]))
+
+
 class ActTests(Base):
     def test_never_a_shot_or_melee(self):
         b, me, foe, snap = self.on_him()
