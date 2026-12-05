@@ -10,6 +10,12 @@ The report, logs/brain_profile_<map>_<stamp>.txt, is written every WRITE_S and w
 total and by self time, and the commonest stacks (the brain's own frames, innermost last).
 
 usage (tools/live_bots.py): s = Sampler(path); s.start(); each pass: s.tick = time.time(); at the end: s.stop()
+
+(custom, Dec 5: fix 3 of the owner's 4v4, "measure first") The bots think on threads (brain/threads.py, "think..."), so
+the main thread mostly waits on them (97% of its slow-pass samples) and their own think times are wall clock under one
+lock, the others' turns included. So each sample also reads every brain thread's own CPU time (the main thread's and the
+think threads', Windows GetThreadTimes: CPU_PREFIXES) and gives what each used since the last look to the stack it is in
+now: where the brain's CPU goes, all bots together ("== every brain thread by its own CPU").
 """
 import collections
 import os
@@ -24,6 +30,46 @@ TOP = 40               # functions listed
 STACK_TOP = 25         # stacks listed
 STACK_DEPTH = 8        # frames of a stack kept (the innermost)
 OURS = ("brain", "tools")   # the folders whose frames make a stack's key
+CPU_PREFIXES = ("think",)   # (fix 3) the threads read by CPU time besides the main one (brain/threads.py's pool)
+
+
+def thread_cpu_reader():
+    """(fix 3) A function: a thread's native id -> its CPU seconds so far (user + kernel), None if unreadable; plus a
+    closer for its handles. None on systems without GetThreadTimes."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenThread.restype = wintypes.HANDLE
+        k32.OpenThread.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        ft = ctypes.POINTER(wintypes.FILETIME)
+        k32.GetThreadTimes.argtypes = (wintypes.HANDLE, ft, ft, ft, ft)
+        k32.GetThreadTimes.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    except Exception:
+        return None
+    handles = {}
+
+    def read(native_id):
+        h = handles.get(native_id)
+        if h is None:
+            h = k32.OpenThread(0x0800, False, native_id)          # THREAD_QUERY_LIMITED_INFORMATION
+            if not h:
+                return None
+            handles[native_id] = h
+        c, e, kt, ut = (wintypes.FILETIME() for _ in range(4))
+        if not k32.GetThreadTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(kt), ctypes.byref(ut)):
+            return None
+        return ((kt.dwHighDateTime << 32 | kt.dwLowDateTime) + (ut.dwHighDateTime << 32 | ut.dwLowDateTime)) / 1e7
+
+    def close():
+        for h in handles.values():
+            k32.CloseHandle(h)
+        handles.clear()
+    read.close = close
+    return read
 
 
 def frame_key(code):
@@ -50,6 +96,10 @@ class Sampler(threading.Thread):
         s.t0 = time.time()
         s._halt = threading.Event()
         s._lock = threading.Lock()
+        s.cpu_read = thread_cpu_reader()  # (fix 3) every brain thread's own CPU, by stack
+        s.cpu_last = {}
+        s.cpu = {"n": 0.0, "self": collections.Counter(), "total": collections.Counter(),
+                 "stacks": collections.Counter(), "threads": collections.Counter()}
 
     def sample(s):
         """One look at the target thread: counted under "all", and "slow" too while its pass has run SLOW_MS."""
@@ -74,6 +124,42 @@ class Sampler(threading.Thread):
                 if stack:
                     s.stacks[kind][stack] += 1
 
+    def sample_cpu(s):
+        """(fix 3) Every brain thread's CPU since the last look, given to the stack it is in now."""
+        if s.cpu_read is None:
+            return
+        frames = sys._current_frames()
+        main = threading.main_thread()
+        for th in threading.enumerate():
+            nid = getattr(th, "native_id", None)
+            if th.ident is None or nid is None or not (th is main or th.ident == s.target
+                                                        or th.name.startswith(CPU_PREFIXES)):
+                continue
+            cpu = s.cpu_read(nid)
+            if cpu is None:
+                continue
+            last = s.cpu_last.get(nid)
+            s.cpu_last[nid] = cpu
+            d = cpu - last if last is not None else 0.0
+            f = frames.get(th.ident)
+            if d <= 0.0 or f is None:
+                continue
+            keys = []
+            while f is not None:
+                keys.append(frame_key(f.f_code))
+                f = f.f_back
+            stack = tuple(reversed([k for k in keys if k[0].split("/")[0] in OURS][:STACK_DEPTH]))
+            name = "main" if th is main else th.name.rstrip("0123456789_") or th.name
+            with s._lock:
+                c = s.cpu
+                c["n"] += d
+                c["threads"][name] += d
+                c["self"][keys[0]] += d
+                for k in set(keys):
+                    c["total"][k] += d
+                if stack:
+                    c["stacks"][stack] += d
+
     def run(s):
         last = time.time()
         while not s._halt.is_set():
@@ -84,6 +170,7 @@ class Sampler(threading.Thread):
                 break
             try:
                 s.sample()
+                s.sample_cpu()
             except Exception:             # (never stops the brain)
                 pass
             if time.time() - last >= s.write_s:
@@ -93,6 +180,12 @@ class Sampler(threading.Thread):
     def stop(s):
         s._halt.set()
         s.write()
+        close = getattr(s.cpu_read, "close", None)
+        if close is not None:
+            try:
+                close()
+            except Exception:
+                pass
 
     def report(s):
         with s._lock:
@@ -111,6 +204,25 @@ class Sampler(threading.Thread):
                 out.append(f"== {title}: commonest stacks (brain and tools frames, innermost last)")
                 for st, c in s.stacks[kind].most_common(STACK_TOP):
                     out.append(f"{c / m:6.1%}  " + " > ".join(f"{k[1]}" for k in st))
+                    out.append("        " + fmt(st[-1]))
+                out.append("")
+            c = s.cpu
+            if c["n"] > 0:
+                m = c["n"]
+                wall = max(1e-9, time.time() - s.t0)
+                out.append(f"== every brain thread by its own CPU (main and think threads, fix 3): {m:.1f} s of CPU in "
+                           f"{wall:.0f} s ({m / wall:.0%} of one core)")
+                out += [f"{v / m:6.1%}  {name}" for name, v in c["threads"].most_common()]
+                out.append("")
+                out.append("== every brain thread by its own CPU: by total time (the function and what it calls)")
+                out += [f"{v / m:6.1%}  {fmt(k)}" for k, v in c["total"].most_common(TOP)]
+                out.append("")
+                out.append("== every brain thread by its own CPU: by self time (in the function itself)")
+                out += [f"{v / m:6.1%}  {fmt(k)}" for k, v in c["self"].most_common(TOP)]
+                out.append("")
+                out.append("== every brain thread by its own CPU: commonest stacks (brain and tools frames, innermost last)")
+                for st, v in c["stacks"].most_common(STACK_TOP):
+                    out.append(f"{v / m:6.1%}  " + " > ".join(f"{k[1]}" for k in st))
                     out.append("        " + fmt(st[-1]))
                 out.append("")
         return "\n".join(out) + "\n"

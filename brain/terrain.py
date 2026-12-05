@@ -9,6 +9,10 @@ import threading
 import weakref
 
 import numpy as np
+try:                                          # (custom, Dec 5: fix 3) np.clip's own ufunc, without its Python wrapper
+    from numpy._core.umath import clip as _clip_u
+except ImportError:                           # (numpy 1.x)
+    _clip_u = np.clip
 
 from dataclasses import dataclass
 
@@ -453,6 +457,24 @@ def piece_wall_kinds(blocks):
             if len(poly) >= 3:
                 face_cells(poly, cells[k + "_floor" if is_flat(poly) else k], k == "window" and breaks(mat))
     return kinds_out(cells)
+
+
+# (custom, Dec 5: fix 3 of the owner's 4v4, "Play to their skill level") A sight line (_ray_grid) is some thirty numpy
+# calls on a few dozen samples, so their fixed costs ruled: 68 us a line on 60,000 lines a 4v4's runners and men asked
+# (replayed), 47 us with np.clip's ufunc (_clip_u), plain indexing for a ray's wall words (_wall_bit), np.where for
+# nan_to_num and the sample steps kept (_inner_steps); the same answer on every one of them. Every bot's lines, all tiers
+_STEPS = {}
+
+
+def _inner_steps(n):
+    """np.linspace(0, 1, n)[1:-1], kept (read only) for the next line of n samples."""
+    t = _STEPS.get(n)
+    if t is None:
+        t = np.linspace(0.0, 1.0, n)[1:-1]
+        t.flags.writeable = False
+        if len(_STEPS) < 4096:
+            _STEPS[n] = t
+    return t
 
 
 class Terrain:
@@ -989,8 +1011,8 @@ class Terrain:
 
     # --- height queries
     def _ij(s, x, y):
-        return (np.clip(((y - s.y0) / s.cell).astype(int), 0, s.h - 1),
-                np.clip(((x - s.x0) / s.cell).astype(int), 0, s.w - 1))
+        return (_clip_u(((y - s.y0) / s.cell).astype(int), 0, s.h - 1),
+                _clip_u(((x - s.x0) / s.cell).astype(int), 0, s.w - 1))
 
     def top_at(s, x, y):
         j, i = s._ij(np.asarray(x), np.asarray(y))
@@ -1676,10 +1698,11 @@ class Terrain:
                         continue
                     return False                     # ... under his feet
         n = max(3, int(max(L, abs(zb - za)) / (s.cell * 0.8)))
-        t = np.linspace(0.0, 1.0, n)[1:-1]          # skip both end points (the players themselves)
+        t = _inner_steps(n)                          # skip both end points (the players themselves)
         xs, ys, zs = a.x + dx * t, a.y + dy * t, za + (zb - za) * t
         j, i = s._ij(xs, ys)
-        lows = np.nan_to_num(s._ray_low()[j, i], nan=-1e3)
+        lows = s._ray_low()[j, i]
+        lows = np.where(np.isnan(lows), -1e3, lows)  # (fix 3: nan_to_num's NaN, without its copies; inf compares alike)
         if (zs < lows - 0.05).any():
             return False                             # through the ground
         W = (s._base_walls() if level_only else s.walls)[j, i]   # (custom, Dec 3: level_only, _ray)
@@ -1914,9 +1937,13 @@ class Terrain:
         """Is there a steep face at height z? walls: (..., WORDS) uint64 bit rows matching z's shape
         (plus the word axis); heights outside the recorded range count as no wall."""
         b = np.floor((z - s.wall_z0) / s.wall_bin).astype(np.int64)
-        inside = (b >= 0) & (b < 64 * walls.shape[-1])
-        bc = np.clip(b, 0, 64 * walls.shape[-1] - 1)
-        word = np.take_along_axis(walls, (bc >> 6)[..., None], axis=-1)[..., 0]
+        nb = 64 * walls.shape[-1]
+        inside = (b >= 0) & (b < nb)
+        bc = _clip_u(b, 0, nb - 1)
+        if walls.ndim == 2 and bc.ndim == 1:         # (fix 3: a ray's samples, the commonest: plain indexing)
+            word = walls[np.arange(len(bc)), bc >> 6]
+        else:
+            word = np.take_along_axis(walls, (bc >> 6)[..., None], axis=-1)[..., 0]
         return inside & ((np.right_shift(word, (bc & 63).astype(np.uint64)) & np.uint64(1)) != 0)
 
     def _stairs(s):

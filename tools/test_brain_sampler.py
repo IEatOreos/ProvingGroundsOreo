@@ -31,6 +31,40 @@ def work(sampler, passes=6):
             slow_part(time.time() + 0.15)      # (a pass past SLOW_MS)
 
 
+def busy_think(until):
+    x = 0
+    while time.time() < until:
+        x += 1
+    return x
+
+
+class CpuByThread(unittest.TestCase):
+    """(Dec 5, fix 3) Every brain thread's own CPU, by stack: a busy think thread shows; a sleeping one does not."""
+
+    @unittest.skipUnless(os.name == "nt", "GetThreadTimes (Windows)")
+    def test_think_threads_by_their_own_cpu(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "brain_profile_cpu.txt")
+            s = brain_sampler.Sampler(path, sample_s=0.002, write_s=99.0)
+            busy = threading.Thread(target=busy_think, args=(time.time() + 0.6,), name="think_0")
+            idle = threading.Thread(target=fast_part, args=(time.time() + 0.6,), name="think_1")
+            s.start()
+            busy.start()
+            idle.start()
+            busy.join()
+            idle.join()
+            s.stop()
+            s.join(2)
+            c = s.cpu
+            self.assertGreater(c["n"], 0.2)
+            self.assertGreater(c["threads"]["think"], 0.2)
+            busy_key = next(k for k in c["self"] if k[1] == "busy_think")
+            self.assertGreater(c["self"][busy_key] / c["n"], 0.6)
+            self.assertFalse(any(k[1] == "fast_part" and v / c["n"] > 0.2 for k, v in c["self"].items()))
+            text = open(path, encoding="utf-8").read()
+            self.assertIn("every brain thread by its own CPU", text)
+            self.assertIn("busy_think", text)
+
 class Sampler(unittest.TestCase):
     def test_counts_and_report(self):
         with tempfile.TemporaryDirectory() as d:

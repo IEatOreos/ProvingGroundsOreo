@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Faster sight lines for every bot, and the brain's CPU measured by thread (fix 3), 2026-12-05
+
+- Fix 3 of the owner's 4v4: real parallel thinking, measured first and kept only where it pays.
+- Measured (the 4v4 `logs/trace_reach_forge_halo_20261205-005340` replayed offline, no sim):
+  - Sight lines are 89% of a runner's pick, and every bot uses them every pass.
+  - 60,000 real lines from it (the runners' picks, and every man to every other by sight, shot and plain): 68 us a line.
+  - Most of that is numpy's fixed cost per call on a few dozen samples: `np.clip`'s Python wrapper, `take_along_axis`, `nan_to_num`, `linspace`.
+- `brain/terrain.py`:
+  - `_ij` and `_wall_bit` use np.clip's own ufunc (`_clip_u`).
+  - `_wall_bit` reads a ray's wall words by plain indexing (other shapes as before).
+  - `_ray_grid` uses `np.where` for `nan_to_num` (NaN to -1e3; infinities compare alike) and keeps its sample steps (`_inner_steps`, read only).
+  - Result: 47 us a line, 31% less. Every one of the 60,000 answers is the same as before.
+  - The layout's terrain built with it is the same: its geometry key is unchanged, 17ff94d8...
+  - All tiers' lines, skill unchanged.
+- Changing `brain/terrain.py` changes every terrain cache key. Asylum (v8e4a8930) was prebuilt again (`tools/terrain_prebuild.py`, 9.9 s); other layouts build at their next first match.
+- Worker processes for planning: not built.
+  - The only planning cleanly separable is the runners' picks, about 46 ms of CPU a second in that 4v4 (about 5%), now spread by fix 1.
+  - A worker would need its own terrain and the runner's learned data.
+  - Where the rest of the brain's CPU goes was unknown: the sampler watched only the main thread (97% waiting on the think threads), and the perf rows' think times are wall clock under one lock.
+- `tools/brain_sampler.py`: each sample also reads every brain thread's own CPU (the main thread's and the "think" pool's, Windows `GetThreadTimes`) and gives it to the stack each is in.
+  - The brain profile gets "== every brain thread by its own CPU": by thread, total, self and stacks.
+  - The next live match shows which work is worth another process.
+- Tests:
+  - `tools/test_fast_ray.py`, 3 tests: `_ij` as `np.clip`; `_wall_bit` as before on 1-6 words and other shapes; `_inner_steps` equal to `linspace` and read only.
+  - `tools/test_brain_sampler.py` `CpuByThread`: a busy think thread is found by its own CPU, a sleeping one is not.
+  - The full suite, 2,304 tests: only the 3 failures known before.
+- Untested in game.
+
 ### The runner's planning off its reflexes (fix 1), 2026-12-05
 
 - The owner: "Fix 1 next". The goal is reflexes (aim, trigger, the walk) every pass and cheap, and planning at its own pace. This change covers Experimental only; Demon, Noble and every other tier are unchanged.
