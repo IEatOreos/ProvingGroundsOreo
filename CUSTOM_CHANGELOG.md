@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.511 — Experimental and its runner, brain passes three times as quick, aim that stays on its man, Banshee pilots that miss and CTF squads, 2026-12-05
+
 ### Checked live: the speed work and pg69, 2026-12-05
 
 - The owner's next 4v4 on Asylum (`logs/trace_reach_forge_halo_20261205-022225`, 560 s, botcore_pg69 loaded, nav window (32, 192, 96, 252), runner facts read): "it felt a ton better".
@@ -1868,6 +1870,8 @@ The owner: "So in the last match around the 5-minute mark, I previewed how fast 
   - At 0.57 s, the press on that very tick, then the press-and-release retry the grenade throws use (`retry_after_grenade`) until the magazine shows the round, without a lost press charging the fire gap.
   - This covers every drop to fight: One Bomb and Neutral Bomb, and CTF and Stockpile flags. A flag's drop is the same game action; only the bomb's was measured.
 - **Checks:** new `tools/test_drop_ready.py` (4: no press before the gun is ready; the press at the ready tick, then a release and a fresh press; dead or carrying again, no wait; his measure). `unittest discover` over `tools` is OK on both Pythons, and so is the `live_bots` import. **Untested in a match.**
+
+## 1.0.426 — upstream Project Proving Grounds 0.3.0 merged into Project Noble, versions X.Y.Z, 2026-11-24
 
 ### The privacy scan's own notes no longer name this PC's user, 2026-11-24
 
