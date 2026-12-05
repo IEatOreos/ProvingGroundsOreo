@@ -62,6 +62,9 @@ was on it "away" (a spot farther from him than it stands) let in spots past him.
 (_away_cos, _route_away): a spot within 90 degrees of straight away from him, none on his side; straight away and the
 farthest score most; the route's first RUN_ROUTE_U may not bring it nearer him (else the next spot); and walking at him
 over RUN_TOWARD_S drops that spot at once (runner_scores).
+
+Version 7, the owner: "Remove or turn off the grenade while running away": the toss between it and him is off
+(RUN_NADES False); it throws no grenade at all (runner_act). The code stays, behind the switch.
 """
 import json
 import math
@@ -112,6 +115,7 @@ RUN_SEEN_R = 5.0                    # u: ... and a spot this near it is an obvio
 RUN_DENSE_R = 3.0                   # u: cover spots this near a spot: "loads of cover"
 RUN_ROUTE_STEP = 1.5                # u: a route's samples (straight)
 RUN_TOP = 8                         # the best this many by the quick score have their route judged
+RUN_NADES = False                   # (v7, the owner: "Remove or turn off the grenade while running away") the toss is off
 RUN_NADE_EVERY = 8.0                # s
 RUN_NADE_R = (4.0, 20.0)            # u: he is this far off for a grenade between
 RUN_NADE_PITCH = -0.55              # rad: down at the floor a few units toward him
@@ -484,7 +488,7 @@ def runner_act(bot, me, act, now=None, snap=None):
     if fresh:
         he = min(fresh, key=lambda b: (b.pos - me.pos).flat()).pos
     toss = st.get("toss")
-    if (toss is None and he is not None and now - st["broke_t"] < 0.4 and now - st["nade_t"] > RUN_NADE_EVERY
+    if (RUN_NADES and toss is None and he is not None and now - st["broke_t"] < 0.4 and now - st["nade_t"] > RUN_NADE_EVERY
             and RUN_NADE_R[0] <= (he - me.pos).flat() <= RUN_NADE_R[1]):
         toss = st["toss"] = {"t": now, "yaw": math.atan2(he.y - me.pos.y, he.x - me.pos.x)}
     if toss is not None:

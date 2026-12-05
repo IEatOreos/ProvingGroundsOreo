@@ -167,7 +167,24 @@ class ActTests(Base):
         self.assertFalse(act.fire or act.grenade or act.melee)
         self.assertEqual(act.zoom, 0)
 
+    def test_no_grenade_while_it_runs(self):
+        # (v7, the owner: "Remove or turn off the grenade while running away")
+        self.assertFalse(R.RUN_NADES)
+        b, me, foe, snap = self.on_him()
+        decide(b, me, snap, 50.0)
+        b.per.visible_enemies = lambda: []
+        b.per.beliefs[1] = Belief(Vec(10, 0, 0), Vec(), 50.5, False, "radar")
+        b.per.attacker_id = None
+        decide(b, me, snap, 50.5)                                   # his line broken
+        for t in (50.5, 50.62, 51.0):
+            act = Action(forward=1.0, yaw=math.pi, grenade=True)
+            R.runner_act(b, me, act, t, snap)
+            self.assertFalse(act.grenade)
+            self.assertNotEqual(act.pitch, R.RUN_NADE_PITCH)
+
     def test_a_grenade_between_as_it_breaks_his_line(self):
+        R.RUN_NADES, was = True, R.RUN_NADES                        # (the toss, if turned back on)
+        self.addCleanup(setattr, R, "RUN_NADES", was)
         b, me, foe, snap = self.on_him()
         decide(b, me, snap, 50.0)                                   # seen
         b.per.visible_enemies = lambda: []

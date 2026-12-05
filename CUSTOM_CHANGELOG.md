@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Experimental runner, version 7: no grenade while it runs, 2026-12-04
+
+- The owner: "Remove or turn off the grenade while running away."
+- `brain/experimental_runner.py`: the toss between it and him (version 2) is off (`RUN_NADES = False`). With it off, `runner_act` throws no grenade at all: its own toss is skipped, and every other grenade press was already cleared. The code stays behind the switch.
+- On the first version-6 game (`logs/trace_reach_forge_halo_20261204-192452`, the owner hunting it): with him within 20 u, it walked at him in 2% of moments (27 of 1,158), against 10% (99 of 1,016) the game before. It still died 11 times in 4 minutes (median life 16 s).
+- Validation:
+  - `tools/test_experimental_runner.py` (28 tests): new `test_no_grenade_while_it_runs`, as its line breaks, no grenade and no turn to throw. The toss test runs with the switch turned on.
+  - `test_experimental_*` (82) pass. The full suite: 2268 tests, the same 3 failures as before, none in these rules.
+
 ### Experimental runner, version 6: always away from him, 2026-12-04
 
 - Two games:
