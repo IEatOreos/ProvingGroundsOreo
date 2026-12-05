@@ -219,6 +219,89 @@ class OpenTests(Base):
         self.assertGreater(R._away_cos(me.pos, spot, Vec(10, 0, 0)), 0.4)
 
 
+class GridGround(OpenGround):
+    """OpenGround with a walk grid (lwalk / lz, 0.25 u cells from 0, 0: one floor at z 0 over 8 x 8 u) and a line seen
+    only from x < 3 (some squares open, some shut)."""
+
+    def __init__(s, spots):
+        super().__init__(spots)
+        s.x0 = s.y0 = 0.0
+        s.cell = 0.25
+        s.lz = np.zeros((1, 32, 32))
+        s.lwalk = np.ones((1, 32, 32), bool)
+        s.walls = np.zeros((32, 32, 1), np.uint64)
+
+    def los(s, a, b, mode=None):
+        return a.x < 3.0
+
+    def nav_z(s, x, y, z=None):
+        return 0.0 if 0.0 <= x < 8.0 and 0.0 <= y < 8.0 else None
+
+
+class FactsTests(Base):
+    """(Dec 5, fix 4) The layout's facts made before the match: the same openness, cover and exits a pick would measure,
+    filed by the terrain's shape and read at the match's start."""
+
+    def setUp(self):
+        super().setUp()
+        self.open_was, self.facts_was, self.dir_was = dict(R._OPEN), dict(R._FACTS), R.FACTS_DIR
+        R._OPEN.clear()
+        R._FACTS.clear()
+        R.FACTS_DIR = self.tmp.name
+
+    def tearDown(self):
+        R._OPEN.clear()
+        R._OPEN.update(self.open_was)
+        R._FACTS.clear()
+        R._FACTS.update(self.facts_was)
+        R.FACTS_DIR = self.dir_was
+        super().tearDown()
+
+    def ground(self):
+        return GridGround([(1.0, 1.0, 0.0), (6.5, 6.5, 0.0), (1.5, 6.0, 0.0)])
+
+    def test_facts_are_what_a_pick_measures(self):
+        T = self.ground()
+        f = R.build_facts(T)
+        cs = T.cover_spots
+        for k in range(len(cs)):
+            spot = Vec(*cs[k, :3])
+            self.assertEqual(f["dense"][k], int((np.hypot(cs[:, 0] - spot.x, cs[:, 1] - spot.y) < R.RUN_DENSE_R).sum()))
+            self.assertEqual(f["exits"][k], R._exits(cs, spot))
+            self.assertEqual(f["open"][R._open_square(spot)], R._open_at(T, spot))   # (its cover spot's own square)
+        self.assertEqual(len(f["open"]), 16)               # (8 x 8 u of floor: 4 x 4 squares of 2 u)
+        self.assertEqual(f["open"][(3, 3, 0)], R._open_at(T, Vec(6.5, 6.5, 0.0)))
+        self.assertIn((2, 0, 0), f["open"])                # (no cover spot there: measured at its middle cell)
+
+    def test_filed_and_read_by_shape(self):
+        T = self.ground()
+        R.save_facts(T)
+        f = R.load_facts(T, "lay")
+        self.assertIsNotNone(f)
+        self.assertEqual(R._OPEN[("lay", 3, 3, 0)], f["open"][(3, 3, 0)])
+        self.assertEqual(R._openness(T, "lay", Vec(6.9, 6.9, 0.0), {"left": 0}), f["open"][(3, 3, 0)])   # (no budget used)
+        other = self.ground()
+        other.cover_spots = other.cover_spots + 0.5        # (another layout's shape)
+        self.assertNotEqual(R.geometry_key(T), R.geometry_key(other))
+        self.assertIsNone(R.load_facts(other, "lay2"))
+        self.assertEqual(R.geometry_key(T), R.geometry_key(self.ground()))
+
+    def test_other_measures_are_not_read(self):
+        T = self.ground()
+        f = R.build_facts(T)
+        f["consts"] = ("old",)
+        R.save_facts(T, f)
+        self.assertIsNone(R.load_facts(T, "lay"))
+
+    def test_pick_with_facts_picks_the_same(self):
+        b, me, foe, snap = self.on_him()
+        b._terrain = GridGround([(-6.0, 6.0, 0.0), (-6.0, -6.0, 0.0), (-8.0, 1.0, 0.0)])
+        threat = [(Vec(10, 0, 0), Vec(10, 0, 0))]
+        plain = R.pick(b, 50.0, me, threat, "relocate", rng=random.Random(1))
+        R._FACTS[id(b._terrain)] = R.build_facts(b._terrain)
+        R._OPEN.clear()
+        self.assertEqual(R.pick(b, 50.0, me, threat, "relocate", rng=random.Random(1)), plain)
+
 class ActTests(Base):
     def old_rules(self):
         """(v9) the runner as it was before shooting back (RUN_SHOOT_BACK off): these tests keep that behaviour"""

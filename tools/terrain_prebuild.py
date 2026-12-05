@@ -36,11 +36,29 @@ def main(path):
     play_cut(m)
     key = maps.cache_key(m)
     if os.path.exists(maps._cache_file(m["name"], key)):
-        return f"{m['name']}: cached already"
+        return f"{m['name']}: cached already" + runner_facts(m, None, key)
     t0 = time.time()
     T = maps._build(m, m.get("window"))
     maps._cache_save(m, key, T, wait=True)
-    return f"{m['name']}: built in {time.time() - t0:.1f} s, cached"
+    return f"{m['name']}: built in {time.time() - t0:.1f} s, cached" + runner_facts(m, T, key)
+
+
+def runner_facts(m, T, key):
+    """(custom, Dec 5: fix 4) With the Experimental runner switch on, the layout's runner facts for that terrain
+    (brain/experimental_runner.py build_facts), made here once per terrain shape so the match only reads them."""
+    from brain import experimental_runner as R
+    if not R.switch_on():
+        return ""
+    if T is None:
+        T = maps._cache_load(m, key)
+        if T is None:
+            return "; runner facts: terrain not read"
+    gk = R.geometry_key(T)
+    if os.path.exists(R.facts_path(gk)):
+        return "; runner facts filed already"
+    t0 = time.time()
+    R.save_facts(T, key=gk)
+    return f"; runner facts made in {time.time() - t0:.1f} s"
 
 
 if __name__ == "__main__":

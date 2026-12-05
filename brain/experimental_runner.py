@@ -346,18 +346,28 @@ def _route_away(T, pos, spot, hunter):
 _OPEN = {}
 
 
+def _open_square(p):
+    return math.floor(p.x / RUN_OPEN_CELL), math.floor(p.y / RUN_OPEN_CELL), math.floor(p.z / RUN_OPEN_CELL)
+
+
 def _openness(T, lay_name, p, budget=None):
     """(v8, the owner: "keep it away from open areas. Too many times its caught in the open") The share of the ground
     round p's RUN_OPEN_CELL square, in RUN_OPEN_DIRS directions at RUN_OPEN_RINGS, that has a line to it (a solid line:
-    the grid, quick): 0 shut in, 1 open all round. Kept per layout and square; a square not measured yet, its pick's
-    budget spent, reads RUN_OPEN_PRIOR."""
-    key = (lay_name, math.floor(p.x / RUN_OPEN_CELL), math.floor(p.y / RUN_OPEN_CELL), math.floor(p.z / RUN_OPEN_CELL))
+    the grid, quick): 0 shut in, 1 open all round. Kept per layout and square (made before the match where the layout's
+    facts are: load_facts); a square not measured yet, its pick's budget spent, reads RUN_OPEN_PRIOR."""
+    key = (lay_name,) + _open_square(p)
     if key in _OPEN:
         return _OPEN[key]
     if budget is not None:
         if budget["left"] <= 0:
             return RUN_OPEN_PRIOR
         budget["left"] -= 1
+    v = _OPEN[key] = _open_at(T, p)
+    return v
+
+
+def _open_at(T, p):
+    """_openness's measure at p itself."""
     seen = tot = 0
     for r in RUN_OPEN_RINGS:
         for i in range(RUN_OPEN_DIRS):
@@ -375,8 +385,7 @@ def _openness(T, lay_name, p, budget=None):
                     seen += 1
             except Exception:
                 pass
-    v = _OPEN[key] = (seen / tot) if tot else 0.0
-    return v
+    return (seen / tot) if tot else 0.0
 
 
 def _route_open(T, lay_name, a, b, budget=None):
@@ -398,12 +407,124 @@ def _exits(cs, spot):
     return len(set(sec.tolist())) / RUN_EXIT_SECTORS
 
 
+# --- (custom, Dec 5: fix 4 of the owner's 4v4, "Play to their skill level") the layout's facts, made before the match --
+# What a pick reads of the layout alone, not of him: every walkable square's openness (_open_at) and every cover spot's
+# cover round it (RUN_DENSE_R) and exits (_exits). Measured once per layout in the background after a match
+# (tools/terrain_prebuild.py build_facts, the next match's terrain in hand) and filed by the terrain's own shape
+# (geometry_key) in logs/terrain_cache; the match reads them at its start (load_facts: tools/live_bots.py). Without them a
+# pick measures as it did (RUN_OPEN_BUDGET squares, then RUN_OPEN_PRIOR), so a layout's first match opens slower.
+RUN_FACTS_VERSION = 1
+FACTS_DIR = os.path.join(os.path.dirname(STORE_DIR), "logs", "terrain_cache")
+_FACTS = {}                         # id(terrain) -> its facts (dict), or None: none filed
+
+
+def _facts_consts():
+    return (RUN_FACTS_VERSION, RUN_OPEN_CELL, tuple(RUN_OPEN_RINGS), RUN_OPEN_DIRS, RUN_DENSE_R, tuple(RUN_EXIT_RING),
+            RUN_EXIT_SECTORS, RUN_DZ)
+
+
+def geometry_key(T):
+    """A hash of the terrain's shape (its cover spots, floors, walls and piece faces) and of what the facts are measured
+    with: the same layout built again gives the same key (about 0.1 s on Asylum)."""
+    import hashlib
+    import numpy as np
+    h = hashlib.blake2b(repr(_facts_consts()).encode(), digest_size=16)
+    h.update(repr((getattr(T, "x0", None), getattr(T, "y0", None), getattr(T, "cell", None))).encode())
+    for name in ("cover_spots", "lz", "walls", "piece_tris"):
+        a = getattr(T, name, None)
+        if a is not None:
+            a = np.ascontiguousarray(a)
+            h.update(f"{name}{a.shape}{a.dtype}".encode())
+            h.update(a.data)
+    return h.hexdigest()
+
+
+def facts_path(key):
+    return os.path.join(FACTS_DIR, f"runner_facts_{key}.pkl")
+
+
+def build_facts(T):
+    """The layout's facts: {"consts", "open": {square: openness}, "dense": [cover count], "exits": [share]}, the last two
+    by cover spot row. Every square with walkable floor within RUN_OPEN_RINGS' reach of the cover spots' bounds (a Forge
+    layout's terrain is the whole canvas: 14,058 squares of Forge World for Asylum's few hundred), measured at its cover
+    spot where it has one (where picks look), else at its floor cell nearest its middle."""
+    import numpy as np
+    cs = getattr(T, "cover_spots", None)
+    n = 0 if cs is None else len(cs)
+    dense, exits = np.zeros(n, np.int32), np.zeros(n)
+    at = {}
+    for k in range(n):
+        spot = Vec(float(cs[k, 0]), float(cs[k, 1]), float(cs[k, 2]))
+        dense[k] = int((np.hypot(cs[:, 0] - spot.x, cs[:, 1] - spot.y) < RUN_DENSE_R).sum())
+        exits[k] = _exits(cs, spot)
+        at.setdefault(_open_square(spot), spot)
+    lw, lz = getattr(T, "lwalk", None), getattr(T, "lz", None)
+    if lw is not None and lz is not None and n:
+        C, pad = RUN_OPEN_CELL, max(RUN_OPEN_RINGS)
+        lo, hi = cs[:, :3].min(0) - pad, cs[:, :3].max(0) + pad
+        for l in range(lz.shape[0]):
+            j, i = np.nonzero(lw[l] & np.isfinite(lz[l]))
+            x, y, z = T.x0 + (i + 0.5) * T.cell, T.y0 + (j + 0.5) * T.cell, lz[l, j, i]
+            keep = (x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) & (y <= hi[1]) & (z >= lo[2]) & (z <= hi[2])
+            j, i, x, y, z = j[keep], i[keep], x[keep], y[keep], z[keep]
+            if not len(j):
+                continue
+            kx, ky, kz = np.floor(x / C).astype(int), np.floor(y / C).astype(int), np.floor(z / C).astype(int)
+            dc = (x - (kx + 0.5) * C) ** 2 + (y - (ky + 0.5) * C) ** 2
+            order = np.lexsort((dc, kz, ky, kx))
+            first = np.ones(len(order), bool)
+            first[1:] = ((kx[order][1:] != kx[order][:-1]) | (ky[order][1:] != ky[order][:-1])
+                         | (kz[order][1:] != kz[order][:-1]))
+            for o in order[first]:
+                key = (int(kx[o]), int(ky[o]), int(kz[o]))
+                if key not in at and (not hasattr(T, "inside") or T.inside(x[o], y[o])):
+                    at[key] = Vec(float(x[o]), float(y[o]), float(z[o]))
+    return {"consts": _facts_consts(), "open": {k: _open_at(T, p) for k, p in at.items()},
+            "dense": dense, "exits": exits, "n": n}
+
+
+def save_facts(T, facts=None, key=None):
+    """File T's facts (built here unless given) under its geometry_key; returns the path."""
+    import pickle
+    key = key or geometry_key(T)
+    facts = facts if facts is not None else build_facts(T)
+    p = facts_path(key)
+    os.makedirs(FACTS_DIR, exist_ok=True)
+    with open(p + ".tmp", "wb") as f:
+        pickle.dump(facts, f, protocol=5)
+    os.replace(p + ".tmp", p)
+    return p
+
+
+def load_facts(T, lay_name):
+    """This match's terrain's facts, read once (by its geometry_key) into _OPEN under lay_name; None when none is filed
+    for this exact shape (picks then measure as they go)."""
+    if id(T) in _FACTS:
+        return _FACTS[id(T)]
+    import pickle
+    facts = None
+    try:
+        with open(facts_path(geometry_key(T)), "rb") as f:
+            facts = pickle.load(f)
+        cs = getattr(T, "cover_spots", None)
+        if facts.get("consts") != _facts_consts() or facts.get("n") != (0 if cs is None else len(cs)):
+            facts = None
+    except (OSError, ValueError, EOFError, AttributeError, pickle.UnpicklingError):
+        facts = None
+    if facts is not None:
+        for k, v in facts["open"].items():
+            _OPEN[(lay_name,) + tuple(k)] = v
+    _FACTS[id(T)] = facts
+    return facts
+
+
 def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
     """The hiding place (spot, why). mode "break": the nearest hidden spot on the way away from him; "relocate": a far
     one, hidden from where he is and is heading, by the route he has least line on; "rest": the safest it knows."""
     import numpy as np
     T = bot.T()
     lay = _layout(bot)
+    facts = _FACTS.get(id(T))                       # (fix 4: load_facts at the match's start)
     rng = rng or getattr(bot, "rng", None)
     now_pts = [p for p, _ in threats]
     pts = now_pts + ([h for _, h in threats] if mode == "relocate" else [])
@@ -445,9 +566,13 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
                     s += 0.2                                # (not his floor)
             if chased:
                 s += 0.8 * cos + 0.8 * min(far, 25.0) / 25.0   # (v6: straight away from him, the farthest)
-            dense = int((np.hypot(cs[:, 0] - spot.x, cs[:, 1] - spot.y) < RUN_DENSE_R).sum())
+            if facts is not None and facts["n"] == len(cs):
+                dense, ex = int(facts["dense"][k]), float(facts["exits"][k])
+            else:
+                dense = int((np.hypot(cs[:, 0] - spot.x, cs[:, 1] - spot.y) < RUN_DENSE_R).sum())
+                ex = _exits(cs, spot)
             s += 0.3 * min(dense, 30) / 30.0
-            s += 0.4 * _exits(cs, spot)                     # (v8: cover in several directions: an exit plan)
+            s += 0.4 * ex                                   # (v8: cover in several directions: an exit plan)
             if any(now - t <= RUN_SEEN_KEEP and (spot - p).flat() < RUN_SEEN_R for t, p in seen_at):
                 s -= 0.3 if mode == "break" else 0.8        # (where he saw it: the obvious place)
             s += 0.5 * escape_rate(lay, spot) - 0.5 * min(danger(lay, spot), 2.0) / 2.0

@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### The runner's layout facts made before the match (fix 4), and the aim carry checked live, 2026-12-05
+
+- Fix 2 (pg68, a46a327) checked in the owner's next 4v4 (`logs/trace_reach_forge_halo_20261205-005340`). botcore_pg68 loaded, and every runner shot at him was sent with its target.
+  - Runner shots at him hit 47% over the match (356 shots), against 42% (208) in the 4v4 before it. Passes were similar: median 40 ms and 8.8% over 100 ms in this match, 46 ms and 11.8% in the one before. After the first minute they hit about 50%.
+  - Where the game's own view pointed at each bot's next read (firing commands at him held 100-300 ms): off his body 81% before, 56% now; the median distance off fell from 2.98 to 1.34 half-widths.
+  - What is left trails behind his motion (median 1.6 half-widths on long holds). The carry keeps the offset the command was sent with. The likely source is the brain's lead being set when a slow think starts, not when its command goes out. Not proven.
+- The owner: "why they missed several shots on me at the beginning". Runner shots hit 24% in the first minute, then about 50%. The first minute was low before pg68 too: 29% in the 4v4 before it, 56% in the 1v1 (70-90% after).
+  - The aim was not the cause. Missed and hit shots had the same offsets from his head point (side 0.04-0.05 u, below 0.07-0.08 u).
+  - Cover was part of it. In the first minute, 15 of 46 shots had a wall or ledge over part or all of him (terrain sight to his head, chest and hips), and none hit; later 16% of shots were.
+  - The first 12-15 s were slow for every bot: passes of 100-600 ms, and Demon, Noble and Legendary thinks over 100 ms too. Not the runner's alone, and not measured further.
+  - Shots he was fully open to still hit only 35% in the first minute, against 51% later. Not explained.
+  - That match also built its terrain at the start ("building (not cached)", 12 s), although the prebuild after the match before had cached it. Not looked into (brain/maps.py).
+- Fix 4: what a runner's pick reads of the layout alone is made once per layout, before the match.
+  - Every walkable 2 u square's openness within reach of the cover spots, and each cover spot's cover count and exits.
+  - Made in `tools/terrain_prebuild.py` `runner_facts` after each match while the runner switch is on: Asylum's 1,671 squares and 2,521 spots in 2.2 s.
+  - Filed in `logs/terrain_cache/runner_facts_<geometry_key>.pkl`. The key is a hash of the terrain's cover spots, floors, walls and piece faces and of the measuring constants.
+  - The match reads them at its start: `tools/live_bots.py` calls `load_facts` (0.1 s), which fills `_OPEN`.
+- `brain/experimental_runner.py`:
+  - `_open_at` (the measure, split from `_openness`), `geometry_key`, `build_facts`, `save_facts`, `load_facts`.
+  - `pick` reads `dense` / `exits` by cover spot row.
+  - Without facts (a layout's first match), picks measure as before.
+- Measured: the match's 619 runner picks replayed offline on its own positions, in order (no sim).
+  - Cold, as live: break median 30 ms, relocate 88 ms, rest 33 ms.
+  - With facts: 29 / 85 / 32 ms, first minute and later alike.
+  - 72% of picks chose the same spot. The others differ because squares not yet measured had read the 0.33 guess.
+  - The gain in time is small. 89% of a pick is sight lines from where he is (route exposure 49%, his line to each spot 40%), which depend on him and cannot be made before the match: fix 1 (picks off the reflex path) and fix 3 (faster sight lines) are where the time is.
+- Tests: `tools/test_experimental_runner.py` `FactsTests`, 4 tests: facts equal what a pick measures; filed and read by shape, another shape not read; other constants not read; a pick with facts picks the same.
+- Untested in game. The facts for Asylum (v8e4a8930) are filed. Other layouts get theirs after their next match with the switch on.
+
 ### Aim kept on its man between brain passes (botcore pg68), 2026-12-05
 
 - The owner, after a 4v4 against the Experimental runners: they "miss alot more than when I 1v1 them", then "I want the aim to always be exactly how theyre set. Play to their skill level". This is fix 2 of the four from that trace.

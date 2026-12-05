@@ -1373,6 +1373,12 @@ def main():
     experimental_runner.RUNNER = experimental_runner.switch_on()
     if experimental_runner.RUNNER:
         print("Experimental runner switch on: every Experimental runs, never shoots", flush=True)
+        try:                                       # (custom, Dec 5: fix 4) the layout's facts, made after its last match
+            rf = experimental_runner.load_facts(T, MAP["name"])
+            print(f"runner facts: {'read, ' + str(len(rf['open'])) + ' squares' if rf else 'none filed for this layout'}",
+                  flush=True)
+        except Exception as e:
+            print(f"runner facts not read: {type(e).__name__}: {e}", flush=True)
     PACK_LEADER = pack_leader_name()     # (custom, Nov 29) who a Packhunter follows of the people (director.pack_groups)
     dealt = {}                         # team -> bots dealt a style / tier so far (roster_pick)
     flag_before = {}
