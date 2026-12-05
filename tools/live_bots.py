@@ -41,6 +41,8 @@ from brain.modes import Watch as ModeWatch, OBJECT_MODES, mode_of, stands_by_spa
 import botctl  # noqa: E402
 
 HZ = 30
+PLAN_MIN_S, PLAN_MAX_S = 0.008, 0.015   # (custom, Dec 5: fix 1) the planner's time after a pass's commands (Planner.run:
+#                                         a relocate pick is about 13 steps, its largest 16 ms at the median: two a pass)
 GAME_HZ = 60.0   # (custom, Nov 21) the game's ticks a second (botcore's tick count: 60.0 measured over a Reach match)
 MAX_DT = 4 / HZ      # the longest step the bots think with: a longer gap (a hitch) is not made up in one step
 PAUSE_TICKS = 9      # loop passes (0.3 s) with botcore's game tick standing still: the game is paused
@@ -1371,8 +1373,10 @@ def main():
         print("Experimental in this match: Noble's learned files are read only", flush=True)
     from brain import experimental_runner          # (custom, Dec 4) the owner's runner switch (user/experimental_runner.on)
     experimental_runner.RUNNER = experimental_runner.switch_on()
+    experimental_runner.PLAN = None
     if experimental_runner.RUNNER:
         print("Experimental runner switch on: every Experimental runs, never shoots", flush=True)
+        experimental_runner.PLAN = experimental_runner.Planner()   # (custom, Dec 5: fix 1) its picks between passes
         try:                                       # (custom, Dec 5: fix 4) the layout's facts, made after its last match
             rf = experimental_runner.load_facts(T, MAP["name"])
             print(f"runner facts: {'read, ' + str(len(rf['open'])) + ' squares' if rf else 'none filed for this layout'}",
@@ -2093,6 +2097,11 @@ def main():
                     for (index, b, me, d, bdt, decide_was), (a, th, w) in zip(pass_jobs, got):
                         finish_bot(index, b, me, d, a, th, w, decide_was)
                     pass_jobs.clear()
+                plan = experimental_runner.PLAN
+                if plan is not None and plan.pending():
+                    # (custom, Dec 5: fix 1) the runners' picks, every command of this pass out already: this pass's
+                    # spare time to its 1 / HZ, PLAN_MIN_S at least (a 4v4 has none to spare), PLAN_MAX_S at most
+                    plan.run(min(PLAN_MAX_S, max(PLAN_MIN_S, 1 / HZ - (time.time() - tick) - 0.001)))
                 if nade_watch is not None and (nade_presses or nade_watch.active(now)):
                     try:
                         projs = nade.watch_objects(live, now)   # (Reach: its hand grenades only, nade.watch_objects)

@@ -520,7 +520,19 @@ def load_facts(T, lay_name):
 
 def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
     """The hiding place (spot, why). mode "break": the nearest hidden spot on the way away from him; "relocate": a far
-    one, hidden from where he is and is heading, by the route he has least line on; "rest": the safest it knows."""
+    one, hidden from where he is and is heading, by the route he has least line on; "rest": the safest it knows. All at
+    once (pick_steps run through)."""
+    g = pick_steps(bot, now, me, threats, mode, seen_at, rng, bad, weak)
+    while True:
+        try:
+            next(g)
+        except StopIteration as e:
+            return e.value
+
+
+def pick_steps(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
+    """pick as steps (a generator: yields between pieces of work, returns (spot, why)), so the planner (Planner) can
+    spread it over the passes' spare time."""
     import numpy as np
     T = bot.T()
     lay = _layout(bot)
@@ -539,7 +551,9 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
         rest = order[RUN_NEAR:]
         if len(rest) > RUN_SAMPLE:
             rest = np.array((rng.sample(list(rest), RUN_SAMPLE) if rng else list(rest[::max(1, len(rest) // RUN_SAMPLE)])))
-        for k in list(order[:RUN_NEAR]) + list(rest):
+        for n_k, k in enumerate(list(order[:RUN_NEAR]) + list(rest)):
+            if n_k and n_k % RUN_PLAN_CHUNK == 0:
+                yield
             spot = Vec(float(cs[k, 0]), float(cs[k, 1]), float(cs[k, 2]))
             if any(now - t <= RUN_BAD_S and (spot - p).flat() < RUN_AT for t, p in bad):
                 continue                                    # (it stood there in his sight a moment ago)
@@ -585,6 +599,7 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
     for s, spot in scored:
         if len(judged) >= RUN_TOP:
             break
+        yield
         if pts and _open_to(T, spot, pts):
             continue                                        # (he has a line to it)
         if pts:                                             # (the best RUN_TOP hidden ones: their routes judged)
@@ -594,6 +609,8 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
         judged.append((s, spot))
     judged.sort(key=lambda x: -x[0])
     for s, spot in judged:
+        if chased:
+            yield
         if not chased or _route_away(T, me.pos, spot, hunter):
             return spot, mode                               # (v6: its walk does not start toward him)
     if now_pts:
@@ -617,6 +634,85 @@ def pick(bot, now, me, threats, mode, seen_at=(), rng=None, bad=(), weak=False):
                 best, best_o = q, o
         return best, "away"
     return me.pos, "stay"
+
+
+# --- (custom, Dec 5: fix 1 of the owner's 4v4, "Play to their skill level") planning off the reflex path ----------------
+# In the 4v4 every Experimental thought every pass (Demon's decide 0.01 s), and its pick and its check of its spot ran in
+# that think, so a pass waited on them: a relocate pick 85 ms (median, replayed), the check of its spot against every man
+# it knew 2.3 ms a think, 69 thinks a second for four runners (161 ms of checks a second, 3.5 times all the picks). The
+# reflexes (aim, trigger, the walk) stay in every think. Planning goes at its own pace:
+# - its spot is checked against his lines every RUN_SPOT_CHECK_S, not every think (seen, it breaks at once all the same:
+#   that is its eyes, `spotted`);
+# - a relocate or rest pick (not the break when seen: that stays at once) is a job for the planner, which tools/live_bots.py
+#   runs after each pass's commands are out, in that pass's spare time (Planner.run); it keeps to its spot meanwhile and
+#   takes the answer when it is ready (RUN_PLAN_MAX_S old at most). Without the live loop (PLAN None) picks are at once.
+RUN_SPOT_CHECK_S = 0.2              # s: its spot checked against his lines this often (a person's glance; was every think)
+RUN_PLAN_CHUNK = 12                 # candidates scored between the planner's steps
+RUN_PLAN_MAX_S = 1.5                # s: an answer older than this (from where he was then) is dropped and asked again
+PLAN = None                         # the live loop's Planner (tools/live_bots.py), else None: picks at once
+
+
+class Planner:
+    """Runs picks (pick_steps generators) a step at a time in the time it is given: one job a bot, the oldest first."""
+
+    def __init__(s, clock=None):
+        import time
+        s.clock = clock or time.perf_counter
+        s.jobs = {}                 # bot id -> {"mode", "t", "gen", "out", "born"}
+        s.spent_ms = 0.0            # planning time, all told (perf)
+
+    def submit(s, key, mode, now, gen, born=None):
+        s.jobs[key] = {"mode": mode, "t": now, "gen": gen, "out": None, "born": born}
+
+    def busy(s, key, mode, born=None):
+        j = s.jobs.get(key)
+        return j is not None and j["mode"] == mode and j["born"] == born and j["out"] is None
+
+    def take(s, key, mode, now, born=None):
+        """Its finished answer for mode (spot, why, asked at), else None; an answer for another mode or life, or too old,
+        is dropped."""
+        j = s.jobs.get(key)
+        if j is None or j["out"] is None:
+            return None
+        del s.jobs[key]
+        if j["mode"] != mode or j["born"] != born or now - j["t"] > RUN_PLAN_MAX_S:
+            return None
+        return j["out"] + (j["t"],)
+
+    def cancel(s, key):
+        s.jobs.pop(key, None)
+
+    def pending(s):
+        return [k for k, j in s.jobs.items() if j["out"] is None]
+
+    def run(s, budget_s):
+        """Steps the waiting jobs, the oldest first, until budget_s is spent (one step at least)."""
+        t0 = s.clock()
+        while True:
+            waiting = sorted((j["t"], k) for k, j in s.jobs.items() if j["out"] is None)
+            if not waiting:
+                break
+            j = s.jobs[waiting[0][1]]
+            try:
+                next(j["gen"])
+            except StopIteration as e:
+                j["out"] = tuple(e.value)
+            except Exception:
+                s.jobs.pop(waiting[0][1], None)       # (a failed pick: the next think asks again)
+            if s.clock() - t0 >= budget_s:
+                break
+        s.spent_ms += (s.clock() - t0) * 1000.0
+
+
+def _spot_open(st, T, spot, pts, now):
+    """_open_to for its spot, checked every RUN_SPOT_CHECK_S (and at once for a new spot or new men)."""
+    key = (round(spot.x, 2), round(spot.y, 2), round(spot.z, 2), len(pts))
+    c = st.get("open_chk")
+    if c is not None and c[0] == key and now - c[1] < RUN_SPOT_CHECK_S:
+        return c[2]
+    v = _open_to(T, spot, pts)
+    st["open_chk"] = (key, now, v)
+    return v
 
 
 def runner_scores(bot, now, me, snap, scores, seen):
@@ -660,10 +756,30 @@ def runner_scores(bot, now, me, snap, scores, seen):
                 bot.note(f"runner: walking at him ({toward:.1f} u/s), another spot")
     if failed:                                          # (on its spot and he still sees it: no hiding place)
         st["bad"] = [x for x in st["bad"] if now - x[0] <= RUN_BAD_S] + [(now, spot)]
-    stale = (spot is None or failed or mode != st["mode"] and mode != "rest"
-             or (mode == "relocate" and now - st["spot_t"] > RUN_REPICK)
-             or (threats and (min((spot - p).flat() for p, _ in threats) < RUN_TOO_CLOSE or _open_to(T, spot, pts))))
-    if stale:
+    urgent = (spot is None or failed
+              or (threats and (min((spot - p).flat() for p, _ in threats) < RUN_TOO_CLOSE
+                               or _spot_open(st, T, spot, pts, now))))
+    stale = urgent or (mode != st["mode"] and mode != "rest") or (mode == "relocate" and now - st["spot_t"] > RUN_REPICK)
+    plan = PLAN
+    waiting = plan is not None and bot.id in plan.jobs              # (an answer asked for: taken when it comes)
+    if (stale or waiting) and not urgent and plan is not None and mode in ("relocate", "rest"):
+        # (fix 1) a routine new pick (its time to move on, he pushes): planned between passes, its spot kept till the
+        # answer comes. Its spot in his line, too near him or failed: at once, as before
+        got = plan.take(bot.id, mode, now, st["born"])
+        if got is not None:
+            spot, why, asked = got
+            st["spot"], st["spot_t"] = spot, now
+            bot.note(f"runner: {why}, {len(threats)} known" + (", he pushes" if push else "")
+                     + f", planned in {now - asked:.2f} s")
+        elif not plan.busy(bot.id, mode, st["born"]):
+            import copy
+            plan.submit(bot.id, mode, now, pick_steps(bot, now, copy.copy(me), list(threats), mode,
+                                                      list(st["seen_at"]), None, list(st["bad"]), me.shield < RUN_WEAK),
+                        st["born"])
+            bot.note(f"runner: planning {mode}")
+    elif stale:
+        if plan is not None:
+            plan.cancel(bot.id)
         spot, why = pick(bot, now, me, threats, mode, st["seen_at"], bad=st["bad"], weak=me.shield < RUN_WEAK)
         st["spot"], st["spot_t"] = spot, now
         bot.note(f"runner: {why}, {len(threats)} known" + (", he pushes" if push else ""))

@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### The runner's planning off its reflexes (fix 1), 2026-12-05
+
+- The owner: "Fix 1 next". The goal is reflexes (aim, trigger, the walk) every pass and cheap, and planning at its own pace. This change covers Experimental only; Demon, Noble and every other tier are unchanged.
+- Measured on the 4v4 `logs/trace_reach_forge_halo_20261205-005340` (its positions replayed offline, no sim):
+  - Every Experimental decides every pass (Demon's decide, 0.01 s).
+  - Each runner decision checked its current spot against every man it knew, with exact sight: 2.33 ms a check (3.5 men known), 69 a second for four runners. That is 161 ms of checks every second, about 3.5 times what all its picks cost (about 46 ms a second).
+  - A relocate pick took 85 ms (median; p90 131, max 207) inside one bot's think, so that whole pass waited on it.
+  - The think times in the trace's perf rows are wall clock on threads sharing Python's lock, so they include waits for the other bots. They do not show a bot's own cost.
+- `brain/experimental_runner.py`:
+  - **The spot's check at its own pace:** `_spot_open`, every `RUN_SPOT_CHECK_S` 0.2 s, and at once for a new spot or a new count of men. Seen, it still breaks at once: that comes from its eyes (`spotted`).
+    - Replayed: 69 checks a second down to 18.6, about 118 ms of brain time a second saved in that 4v4.
+  - **Routine picks planned:** `pick_steps`, the pick as a generator that yields between pieces of work. `pick` runs it through, so tests and the break are unchanged.
+    - A routine new pick goes to the `Planner`: moving on after `RUN_REPICK`, or he pushes (relocate / rest).
+    - Its spot is kept until the answer comes. An answer older than `RUN_PLAN_MAX_S` 1.5 s, or for another mode or life, is dropped and asked again.
+    - Urgent picks are still made at once, as before: no spot, a failed spot, its spot in his line or within 6 u of him, or the break when seen.
+- `tools/live_bots.py`: with the runner switch on, `PLAN = Planner()`.
+  - After each pass's commands are out, the planner runs for that pass's spare time up to 1/30 s: 8 ms at least (`PLAN_MIN_S`; a 4v4 has none spare) and 15 ms at most.
+  - Traces note "runner: planning relocate", then "..., planned in N s" when the answer is taken.
+- Replayed picks as steps:
+  - relocate: 13 steps (median); the largest step 15.6 ms median, 22 ms p90, 37 ms max, against the whole 85 / 131 / 207 ms landing in one pass before.
+  - rest: largest step 6 / 10 / 14 ms (was 36 / 56 / 86). break (still at once): 29 / 49 / 85 ms.
+  - At about two steps a pass, a relocate answer comes about 0.3 s after it is asked for in a 4v4: about 7 passes, an estimate.
+- Moving the picks only spreads them over the passes; it does not save CPU. Removing their cost from the pass needs another process or faster sight lines (fix 3).
+- Tests: `tools/test_experimental_runner.py` `PlanTests`, 7 tests:
+  - steps give the same pick; the planner keeps to its time and asks oldest first;
+  - old answers, and answers for another life or mode, are dropped;
+  - a routine move on is planned, its spot kept, then taken;
+  - seen, it breaks at once; the spot check is paced; an exposed spot is left at once.
+  - Runner tests 50 OK. The full suite 2,300 tests: only the 3 failures known before.
+- Untested in game.
+
 ### The runner's layout facts made before the match (fix 4), and the aim carry checked live, 2026-12-05
 
 - Fix 2 (pg68, a46a327) checked in the owner's next 4v4 (`logs/trace_reach_forge_halo_20261205-005340`). botcore_pg68 loaded, and every runner shot at him was sent with its target.

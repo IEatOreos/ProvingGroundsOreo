@@ -302,6 +302,116 @@ class FactsTests(Base):
         R._OPEN.clear()
         self.assertEqual(R.pick(b, 50.0, me, threat, "relocate", rng=random.Random(1)), plain)
 
+class PlanTests(Base):
+    """(Dec 5, fix 1) Planning off the reflex path: routine picks run by the planner between passes, the spot's check
+    against his lines every RUN_SPOT_CHECK_S, the break when seen and an exposed spot at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.plan_was = R.PLAN
+        R.PLAN = R.Planner()
+
+    def tearDown(self):
+        R.PLAN = self.plan_was
+        super().tearDown()
+
+    def test_steps_give_the_same_pick(self):
+        b, me, foe, snap = self.on_him(seen=False, spots=(HIDDEN, FAR_HIDDEN, (-12.0, 6.0, 0.0)))
+        th = [(Vec(11, 0, 0), Vec(9, 0, 0))]
+        was = dict(R._OPEN)
+        self.addCleanup(lambda: (R._OPEN.clear(), R._OPEN.update(was)))
+        R._OPEN.clear()
+        at_once = R.pick(b, 50.0, me, th, "relocate", rng=random.Random(4))
+        R._OPEN.clear()                              # (as the first pick found it: its openness budget the same)
+        R.PLAN.submit(b.id, "relocate", 50.0, R.pick_steps(b, 50.0, me, th, "relocate", rng=random.Random(4)))
+        for _ in range(100):
+            R.PLAN.run(0.0)                          # (one step a call)
+        self.assertEqual(R.PLAN.take(b.id, "relocate", 50.1)[:2], at_once)
+
+    def test_planner_keeps_to_its_time_and_order(self):
+        ticks = iter(range(1000))
+        p = R.Planner(clock=lambda: next(ticks) * 0.001)       # (1 ms a look at the clock)
+        ran = []
+
+        def job(name, n):
+            for i in range(n):
+                ran.append(name)
+                yield
+            return (Vec(), name)
+        p.submit("a", "rest", 2.0, job("a", 5))
+        p.submit("b", "rest", 1.0, job("b", 5))      # (asked first: run first)
+        p.run(0.0025)                                # (steps until 2.5 ms are spent: 1, 2 and 3 ms)
+        self.assertEqual(ran, ["b", "b", "b"])
+        self.assertEqual(sorted(p.pending()), ["a", "b"])
+        for _ in range(20):
+            p.run(0.0)
+        self.assertEqual(p.take("b", "rest", 2.0)[:2], (Vec(), "b"))
+        self.assertIsNone(p.take("a", "relocate", 2.0))   # (another mode's answer: dropped)
+        self.assertNotIn("a", p.jobs)
+
+    def test_old_or_other_life_answers_are_dropped(self):
+        p = R.Planner()
+
+        def done():
+            return (Vec(1, 1, 0), "rest")
+            yield
+        p.submit(1, "rest", 10.0, done(), born=5.0)
+        p.run(0.0)
+        self.assertIsNone(p.take(1, "rest", 10.0 + R.RUN_PLAN_MAX_S + 0.1, born=5.0))
+        p.submit(1, "rest", 10.0, done(), born=5.0)
+        p.run(0.0)
+        self.assertIsNone(p.take(1, "rest", 10.5, born=7.0))
+        p.submit(1, "rest", 10.0, done(), born=5.0)
+        p.run(0.0)
+        self.assertEqual(p.take(1, "rest", 10.5, born=5.0)[:2], (Vec(1, 1, 0), "rest"))
+
+    def test_a_routine_move_on_is_planned_and_taken(self):
+        b, me, foe, snap = self.on_him(seen=False, spots=(HIDDEN, FAR_HIDDEN))
+        b.per.beliefs[1] = Belief(Vec(14, 0, 0), Vec(), 50.0, False, "radar")
+        decide(b, me, snap, 50.0)                         # (no spot yet: at once)
+        self.assertEqual(R.PLAN.jobs, {})
+        b._run["spot"] = Vec(*HIDDEN)                       # (resting by the near spot, 3 u off)
+        b.per.beliefs[1] = Belief(Vec(11, 0, 0), Vec(-2, 0, 0), 51.0, False, "radar")   # (he pushes: relocate)
+        self.assertEqual(decide(b, me, snap, 51.0), (R.GOAL, Vec(*HIDDEN)))   # (its spot kept while it is planned)
+        self.assertEqual(R.PLAN.pending(), [b.id])
+        for _ in range(100):
+            R.PLAN.run(0.0)
+        self.assertEqual(b._run["spot"], Vec(*HIDDEN))
+        chose = decide(b, me, snap, 51.1)                 # (the next think takes the answer)
+        self.assertEqual(b._run["mode"], "relocate")
+        self.assertEqual(chose, (R.GOAL, Vec(*FAR_HIDDEN)))
+        self.assertTrue(any("planned in" in n for n in b.notes), b.notes)
+
+    def test_seen_it_breaks_at_once(self):
+        b, me, foe, snap = self.on_him()
+        self.assertEqual(decide(b, me, snap, 50.0), (R.GOAL, Vec(*HIDDEN)))
+        self.assertEqual(R.PLAN.jobs, {})
+
+    def test_its_spot_is_checked_at_its_own_pace(self):
+        st, calls = {}, []
+        orig = R._open_to
+        R._open_to = lambda T, spot, pts: calls.append(spot) or False
+        self.addCleanup(setattr, R, "_open_to", orig)
+        spot, pts = Vec(1, 0, 0), [Vec(9, 0, 0)]
+        R._spot_open(st, None, spot, pts, 10.0)
+        R._spot_open(st, None, spot, pts, 10.0 + R.RUN_SPOT_CHECK_S * 0.9)
+        self.assertEqual(len(calls), 1)
+        R._spot_open(st, None, spot, pts, 10.0 + R.RUN_SPOT_CHECK_S * 1.1)
+        self.assertEqual(len(calls), 2)
+        R._spot_open(st, None, Vec(2, 0, 0), pts, 10.0 + R.RUN_SPOT_CHECK_S * 1.2)    # (a new spot: at once)
+        R._spot_open(st, None, Vec(2, 0, 0), pts + [Vec(0, 9, 0)], 10.0 + R.RUN_SPOT_CHECK_S * 1.3)   # (a new man)
+        self.assertEqual(len(calls), 4)
+
+    def test_an_exposed_spot_is_left_at_once(self):
+        b, me, foe, snap = self.on_him(seen=False, spots=(HIDDEN, FAR_HIDDEN))
+        b.per.beliefs[1] = Belief(Vec(14, 0, 0), Vec(), 50.0, False, "radar")
+        decide(b, me, snap, 50.0)
+        b._run["spot"] = Vec(*OPEN)                         # (a spot in his line: urgent)
+        b._run.pop("open_chk", None)
+        chose = decide(b, me, snap, 50.05)
+        self.assertNotEqual(chose[1], Vec(*OPEN))
+        self.assertEqual(R.PLAN.jobs, {})
+
 class ActTests(Base):
     def old_rules(self):
         """(v9) the runner as it was before shooting back (RUN_SHOOT_BACK off): these tests keep that behaviour"""
