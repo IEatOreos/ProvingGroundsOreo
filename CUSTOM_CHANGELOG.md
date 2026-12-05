@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-## 2.0.511 — Experimental and its runner, brain passes three times as quick, aim that stays on its man, Banshee pilots that miss and CTF squads, 2026-12-05
+## 2.0.512 — Experimental and its runner, brain passes three times as quick, aim that stays on its man, Banshee pilots that miss and CTF squads, 2026-12-05
+
+### The release gate's tests: Highlands' heightmap and the Wheelman rule, 2026-12-05
+
+- `tools/build_installer.py`'s test gate (a git-archive copy without the map pack) stopped the 2.0.512 build: 1 failure, 2 errors.
+- `tools/test_lift_keep.py`: the class skips without Highlands' heightmap. It had checked only for the map's folder, which the copy has.
+- `tools/test_wheelman.py` `test_no_demon_wheelman`: the panel's rule (`native/bots_panel.h hb_style_fits`) has also left out Experimental since df7e699, across two lines. The test checks it with spaces aside. It had failed since Dec 3.
+- Tests only. The gate's run on the candidate: 2 errors and 1 failure, now none of these.
 
 ### Checked live: the speed work and pg69, 2026-12-05
 

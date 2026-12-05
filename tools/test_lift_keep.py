@@ -23,7 +23,8 @@ HERE = Vec(41.0, 15.2, 2.9)          # bot 2 at 31.9 s, under the base
 FOE = Vec(42.0, 15.7, 2.8)
 
 
-@unittest.skipUnless(os.path.isdir(ROOT / "maps" / "reach_trainingpreserve"), "no Highlands map data")
+# (Dec 5) the heightmap, not the folder: the release gate's git-archive copy has the folder without the map pack
+@unittest.skipUnless((ROOT / "maps" / "reach_trainingpreserve" / "heightmap.npz").exists(), "no Highlands map data")
 class LiftKept(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
